@@ -41,7 +41,7 @@ uv run jarvis            # Chat starten
 uv run jarvis gui        # Browser-Oberfläche (Node.js 22+)
 ```
 
-Ein kleines lokales Modell (unter 5 GB) für Tests auf Standard-Hardware folgt hier, sobald der Test abgeschlossen ist.
+Modellkandidat für Tests auf Standard-Hardware: `qwen3.5:4b` (Q4_K_M, ca. 3,4 GB) über Ollama. Das Testergebnis folgt hier, sobald es vorliegt.
 
 > Die Einzeiler-Installer von Upstream (`curl ... | bash`) laden Software und Modelle aus dem Netz und gehören **nicht** zum Inselhort-Betrieb.
 
