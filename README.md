@@ -1,170 +1,73 @@
 <div align="center">
-  <img alt="OpenJarvis" src="assets/OpenJarvis_Horizontal_Logo.png" width="400">
 
-  <p><i>Personal AI, On Personal Devices.</i></p>
+<img alt="Inselhort" src="assets/inselhort_logo.png" width="420">
 
-  <p>
-    <a href="https://arxiv.org/abs/2605.17172"><img src="https://img.shields.io/badge/arXiv-2605.17172-b31b1b.svg" alt="arXiv"></a>
-    <a href="https://openjarvis.stanford.edu/"><img src="https://img.shields.io/badge/project-OpenJarvis-blue" alt="Project"></a>
-    <a href="https://open-jarvis.github.io/OpenJarvis/"><img src="https://img.shields.io/badge/docs-mkdocs-blue" alt="Docs"></a>
-    <img src="https://img.shields.io/badge/python-%3E%3D3.11-blue" alt="Python">
-    <img src="https://img.shields.io/badge/license-Apache%202.0-green" alt="License">
-    <a href="https://discord.gg/CMVBmDQ5Fj"><img src="https://img.shields.io/badge/discord-join-7289da?logo=discord&logoColor=white" alt="Discord"></a>
-    <a href="https://x.com/OpenJarvisAI"><img src="https://img.shields.io/badge/X-@OpenJarvisAI-black?logo=x&logoColor=white" alt="X / Twitter"></a>
-  </p>
+# Inselhort KI
+
+*Die KI-Software der Inselhort-Box: offline, im Firmennetz, ohne Rückweg nach außen.*
+
+![Lizenz Kern: AGPL-3.0](https://img.shields.io/badge/Kern-AGPL--3.0-blue)
+![Upstream: Apache-2.0](https://img.shields.io/badge/Upstream-Apache--2.0-green)
+![Python](https://img.shields.io/badge/python-%3E%3D3.11-blue)
+
 </div>
 
 ---
 
-<div align="center">
-  <img alt="OpenJarvis demo reel" src="assets/openjarvis_demo_reel.webp" width="75%">
-</div>
+## Was ist Inselhort?
 
----
+Inselhort ist ein vorkonfigurierter Mini-Server mit offenem KI-Modell, Firmenwissen und Notfallplänen. Die Daten bleiben im Haus. Die Box läuft ohne Internet und, mit dem Paket Autark, auch ohne Netzstrom (Batterie und Solar).
 
-> **[Documentation](https://open-jarvis.github.io/OpenJarvis/)**
->
-> **[Project Site](https://openjarvis.stanford.edu/)**
->
-> **[Paper](https://arxiv.org/abs/2605.17172)**
->
-> **[Leaderboard](https://open-jarvis.github.io/OpenJarvis/leaderboard/)**
->
-> **[Roadmap](https://open-jarvis.github.io/OpenJarvis/development/roadmap/)**
+**Zielgruppe:** Steuerberater, Notare und Mittelstand: Betriebe, die vertrauliche Daten nicht in eine US-Cloud geben dürfen oder wollen und bei Ausfall von Internet, Cloud oder Strom weiterarbeiten müssen.
 
-## Why OpenJarvis?
+**Dieses Repository** ist die KI-Software der Box: ein Fork von [OpenJarvis](https://github.com/open-jarvis/OpenJarvis) (Stanford Hazy Research), angepasst für den Offline-Betrieb. Compose-Stack, Firewall, Modelle und Crawler liegen im Box-Repo.
 
-Personal AI agents are exploding in popularity, but nearly all of them still route intelligence through cloud APIs. Your "personal" AI continues to depend on someone else's server. At the same time, our [Intelligence Per Watt](https://www.intelligence-per-watt.ai/) research showed that local language models already handle 88.7% of single-turn chat and reasoning queries, with intelligence efficiency improving 5.3× from 2023 to 2025. The models and hardware are increasingly ready. What has been missing is the software stack to make local-first personal AI practical.
+## Offline-Prinzip
 
-OpenJarvis is that stack. It is a framework for local-first personal AI, built around three core ideas: shared primitives for building on-device agents; evaluations that treat energy, FLOPs, latency, and dollar cost as first-class constraints alongside accuracy; and a learning loop that improves models using local trace data. The goal is simple: make it possible to build personal AI agents that run locally by default, calling the cloud only when truly necessary. OpenJarvis aims to be both a research platform and a production foundation for local AI, in the spirit of PyTorch.
+- **Kein Egress:** Die Box sperrt ausgehende Verbindungen per Firewall. Zugriff nur über das Firmennetz (LAN).
+- **Keine Telemetrie:** Analytics ist upstream standardmäßig aus. Die Box setzt zusätzlich leere Analytics-Ziele in der `config.toml`.
+- **Modelle per USB:** Es werden keine Modelle aus dem Netz nachgeladen. Offene Modelle kommen geprüft per USB auf die Box.
+- **Lokale Inferenz:** Ollama läuft auf der Box selbst, ohne Cloud-API.
 
-## Installation
+## Schnellstart (Entwicklung)
 
-Pick your platform and run one command. Each installer handles [uv](https://docs.astral.sh/uv/), the Python venv, Ollama, and a starter model — about 3 minutes on broadband.
-
-| Platform | One-liner |
-|---|---|
-| **macOS · Linux · WSL2** | `curl -fsSL https://open-jarvis.github.io/OpenJarvis/install.sh \| bash` |
-| **Native Windows** | `irm https://open-jarvis.github.io/OpenJarvis/install.ps1 \| iex` |
-| **Desktop GUI** | Download `.exe` / `.dmg` / `.deb` / `.rpm` / `.AppImage` from the [latest release](https://github.com/open-jarvis/OpenJarvis/releases/latest) |
-
-Then `jarvis` to start. The Rust extension and larger models continue downloading in the background; `jarvis doctor` shows status.
-
-Platform-specific notes (WSL2 setup, native-Windows scheduled-task service, desktop prerequisites, manual / contributor install): see the [installation docs](https://open-jarvis.github.io/OpenJarvis/getting-started/install/).
-
-## Quick Start
+Für die fertige Box ist das nicht nötig. Zum Entwickeln und Testen aus dem Quellcode:
 
 ```bash
-jarvis                          # start chatting (default: chat-simple)
-jarvis gui                      # start the graphical browser interface
-jarvis init --preset <name> --force  # replace config with a starter preset
-```
-
-`jarvis gui` starts the local API server and frontend, then opens the graphical
-chat interface in your default browser. It requires Node.js 22+ and is
-available from a source checkout; packaged desktop installers are available
-from the [latest release](https://github.com/open-jarvis/OpenJarvis/releases/latest).
-
-> Prefix `jarvis ...` with `uv run`, or `source .venv/bin/activate` first.
-
-| Preset | What it does |
-|---|---|
-| `morning-digest-mac` / `morning-digest-linux` / `morning-digest-minimal` | Spoken daily briefing from email, calendar, health, news |
-| `deep-research` | Multi-hop research across indexed docs with citations |
-| `code-assistant` | Agent with code execution, file I/O, and shell access |
-| `scheduled-monitor` | Stateful agent on a schedule with memory |
-| `chat-simple` | Lightweight conversation, no tools |
-
-Example:
-
-```bash
-jarvis init --preset morning-digest-mac --force
-jarvis connect gdrive          # one OAuth covers Gmail / Calendar / Tasks
-jarvis digest --fresh          # generate and play your first briefing
-```
-
-Per-preset deep dives: [morning digest](https://open-jarvis.github.io/OpenJarvis/user-guide/morning-digest/) · [deep research](https://open-jarvis.github.io/OpenJarvis/user-guide/deep-research/) · [code assistant](https://open-jarvis.github.io/OpenJarvis/user-guide/code-assistant/) · [scheduled monitor](https://open-jarvis.github.io/OpenJarvis/user-guide/scheduled-monitor/) · [chat simple](https://open-jarvis.github.io/OpenJarvis/user-guide/chat-simple/) · or the full [quickstart guide](https://open-jarvis.github.io/OpenJarvis/getting-started/quickstart/).
-
-### Skills
-
-Skills teach agents how to better use tools and improve their reasoning. Every skill is a tool — agents discover them from a catalog and invoke them on demand.
-
-```bash
-# Install skills from public sources
-jarvis skill install hermes:arxiv
-jarvis skill sync hermes --category research
-
-# Use skills with any agent
-jarvis ask "Use the code-explainer skill to explain this Python code: for i in range(5): print(i*2)"
-
-# Optimize skills from your trace history
-jarvis optimize skills --policy dspy
-
-# Benchmark the impact
-jarvis bench skills --max-samples 5 --seeds 42
-```
-
-Import from [Hermes Agent](https://github.com/NousResearch/hermes-agent) (~150 skills), [OpenClaw](https://github.com/openclaw/skills) (~13,700 community skills), or any GitHub repo. Skills follow the [agentskills.io](https://agentskills.io/specification) open standard.
-
-See the [Skills User Guide](https://open-jarvis.github.io/OpenJarvis/user-guide/skills/) and [Skills Tutorial](https://open-jarvis.github.io/OpenJarvis/tutorials/skills-workflow/) for details.
-
-### Built-in Agents
-
-OpenJarvis ships with eight built-in agents across three execution modes (on-demand, scheduled, continuous):
-
-| Agent | Type | What it does |
-|-------|------|-------------|
-| `morning_digest` | Scheduled | Daily briefing from email, calendar, health, news — with TTS audio |
-| `deep_research` | On-demand | Multi-hop research with citations across web and local docs |
-| `monitor_operative` | Continuous | Long-horizon monitoring with memory, compression, and retrieval |
-| `orchestrator` | On-demand | Multi-turn reasoning with automatic tool selection |
-| `native_react` | On-demand | ReAct (Thought-Action-Observation) loop agent |
-| `operative` | Continuous | Persistent autonomous agent with state management |
-| `native_openhands` | On-demand | CodeAct — generates and executes Python code |
-| `simple` | On-demand | Single-turn chat, no tools |
-
-See the [User Guide](https://open-jarvis.github.io/OpenJarvis/user-guide/morning-digest/) and [Tutorials](https://open-jarvis.github.io/OpenJarvis/tutorials/) for detailed setup instructions.
-
-Full documentation — including Docker deployment, cloud engines, development setup, and tutorials — at **[open-jarvis.github.io/OpenJarvis](https://open-jarvis.github.io/OpenJarvis/)**.
-
-## Community
-
-- **GitHub:** [github.com/open-jarvis/OpenJarvis](https://github.com/open-jarvis/OpenJarvis)
-- **Discord:** [discord.gg/CMVBmDQ5Fj](https://discord.gg/CMVBmDQ5Fj)
-- **X / Twitter:** [@OpenJarvisAI](https://x.com/OpenJarvisAI)
-- **Docs:** [open-jarvis.github.io/OpenJarvis](https://open-jarvis.github.io/OpenJarvis/)
-
-## Contributing
-
-We welcome contributions! See the [Contributing Guide](CONTRIBUTING.md) for incentives, contribution types, and the PR process.
-
-Quick start for contributors:
-
-```bash
-git clone https://github.com/open-jarvis/OpenJarvis.git
-cd OpenJarvis
+git clone https://github.com/muka-dev/Inselhort-KI.git
+cd Inselhort-KI
+git checkout inselhort
 uv sync --extra dev
-uv run pre-commit install
-uv run pytest tests/ -v
+uv run jarvis doctor     # Status prüfen
+uv run jarvis            # Chat starten
+uv run jarvis gui        # Browser-Oberfläche (Node.js 22+)
 ```
 
-Browse the [Roadmap](https://open-jarvis.github.io/OpenJarvis/development/roadmap/) for areas where help is needed. Comment **"take"** on any issue to get auto-assigned.
+Modellkandidat für Tests auf Standard-Hardware: `qwen3.5:4b` (Q4_K_M, ca. 3,4 GB) über Ollama. Das Testergebnis folgt hier, sobald es vorliegt.
 
-## About
+> Die Einzeiler-Installer von Upstream (`curl ... | bash`) laden Software und Modelle aus dem Netz und gehören **nicht** zum Inselhort-Betrieb.
 
-OpenJarvis is part of [Intelligence Per Watt](https://www.intelligence-per-watt.ai/), a research initiative studying the intelligence efficiency of AI systems. The project is developed at [Hazy Research](https://hazyresearch.stanford.edu/) and the [Scaling Intelligence Lab](https://scalingintelligence.stanford.edu/) at [Stanford SAIL](https://ai.stanford.edu/).
+## Branches und Lizenz
 
-## Sponsors
+| Branch | Zweck |
+|---|---|
+| `inselhort` | Arbeits- und Standard-Branch mit unseren Änderungen |
+| `main` | unveränderter Spiegel von Upstream |
 
-<p>
-  <a href="https://www.laude.org/">Laude Institute</a> &bull;
-  <a href="https://datascience.stanford.edu/marlowe">Stanford Marlowe</a> &bull;
-  <a href="https://cloud.google.com/">Google Cloud Platform</a> &bull;
-  <a href="https://lambda.ai/">Lambda Labs</a> &bull;
-  <a href="https://ollama.com/">Ollama</a> &bull;
-  <a href="https://research.ibm.com/">IBM Research</a> &bull;
-  <a href="https://hai.stanford.edu/">Stanford HAI</a>
-</p>
+| Teil | Lizenz |
+|---|---|
+| Kern-Software (eigene Änderungen, Commits `inselhort:`) | [AGPL-3.0](https://www.gnu.org/licenses/agpl-3.0.html) |
+| Upstream-Dateien (OpenJarvis) | [Apache-2.0](LICENSE), `LICENSE` und `NOTICE` unverändert |
+| Hardware-Entwürfe der Box | CERN-OHL-S |
+| Name **Inselhort**, Logo und Siegel | nicht lizenziert, Rechte bei uns |
+
+Upstream aktualisieren: siehe [INSELHORT.md](INSELHORT.md).
+
+## Danksagung an OpenJarvis
+
+Inselhort KI baut auf [OpenJarvis](https://github.com/open-jarvis/OpenJarvis) auf, entwickelt am [Hazy Research](https://hazyresearch.stanford.edu/) und [Scaling Intelligence Lab](https://scalingintelligence.stanford.edu/) der Stanford University im Rahmen von [Intelligence Per Watt](https://www.intelligence-per-watt.ai/). Vielen Dank an das Team. Dokumentation, Agenten, Skills und Presets: [open-jarvis.github.io/OpenJarvis](https://open-jarvis.github.io/OpenJarvis/). Der Fork ist kein offizielles Stanford- oder OpenJarvis-Produkt.
+
+Zum Beitragen siehe [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Citation
 ```bibtex
@@ -179,6 +82,6 @@ OpenJarvis is part of [Intelligence Per Watt](https://www.intelligence-per-watt.
 }
 ```
 
-## License
+## Lizenz
 
-[Apache 2.0](LICENSE)
+Eigene Änderungen: AGPL-3.0. Upstream-Anteile: [Apache 2.0](LICENSE). Details im Abschnitt „Branches und Lizenz“.
