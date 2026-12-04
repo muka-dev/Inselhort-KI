@@ -1,5 +1,7 @@
 <div align="center">
 
+<img alt="Inselhort" src="assets/inselhort_logo.png" width="420">
+
 # Inselhort KI
 
 *Die KI-Software der Inselhort-Box: offline, im Firmennetz, ohne Rückweg nach außen.*
