@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
+import threading
+import uuid
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -25,6 +28,123 @@ def _check_fts5(conn: sqlite3.Connection) -> bool:
         return False
 
 
+class _PythonSQLite:
+    """Pure-Python Ersatz für das Rust-``SQLiteMemory`` (inselhort).
+
+    Gleiches Schema und gleiche Semantik wie ``rust/.../storage/sqlite.rs``, damit
+    die Datenbank später ohne Migration vom Rust-Backend übernommen werden kann.
+    Wird nur genutzt, wenn die native Erweiterung fehlt.
+    """
+
+    def __init__(self, db_path: str) -> None:
+        if db_path != ":memory:":
+            Path(db_path).expanduser().parent.mkdir(parents=True, exist_ok=True)
+        self._lock = threading.Lock()
+        self._conn = sqlite3.connect(db_path, check_same_thread=False)
+        if not _check_fts5(self._conn):
+            raise MemoryBackendUnavailable(
+                "Memory backend unavailable: this Python's SQLite lacks FTS5."
+            )
+        try:
+            self._conn.execute("PRAGMA journal_mode=WAL")
+        except sqlite3.Error:
+            pass
+        self._conn.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS documents (
+                id TEXT PRIMARY KEY,
+                content TEXT NOT NULL,
+                source TEXT DEFAULT '',
+                metadata TEXT DEFAULT '{}',
+                created_at REAL DEFAULT (julianday('now'))
+            );
+            CREATE VIRTUAL TABLE IF NOT EXISTS documents_fts USING fts5(
+                content, source, tokenize='porter unicode61'
+            );
+            """
+        )
+        self._conn.commit()
+
+    def _insert(self, content: str, source: str, meta_json: Optional[str]) -> str:
+        doc_id = str(uuid.uuid4())
+        cur = self._conn.execute(
+            "INSERT INTO documents (id, content, source, metadata) VALUES (?, ?, ?, ?)",
+            (doc_id, content, source, meta_json or "{}"),
+        )
+        self._conn.execute(
+            "INSERT INTO documents_fts (rowid, content, source) VALUES (?, ?, ?)",
+            (cur.lastrowid, content, source),
+        )
+        return doc_id
+
+    def store(self, content: str, source: str, meta_json: Optional[str]) -> str:
+        with self._lock, self._conn:
+            return self._insert(content, source, meta_json)
+
+    def replace_source(
+        self, source: str, payload: List[tuple[str, Optional[str]]]
+    ) -> List[str]:
+        with self._lock, self._conn:
+            self._conn.execute(
+                "DELETE FROM documents_fts WHERE rowid IN "
+                "(SELECT rowid FROM documents WHERE source = ?)",
+                (source,),
+            )
+            self._conn.execute("DELETE FROM documents WHERE source = ?", (source,))
+            return [self._insert(c, source, m) for c, m in payload]
+
+    def retrieve(self, query: str, top_k: int) -> str:
+        """Liefert JSON im Format des Rust-Backends."""
+        words = [w for w in re.split(r"\W+", query) if w and w.replace("_", "")]
+        if not words:
+            return "[]"
+        fts_query = " OR ".join(f'"{w}"' for w in words)
+        with self._lock:
+            try:
+                rows = self._conn.execute(
+                    "SELECT d.content, d.source, d.metadata, "
+                    "bm25(documents_fts, 1.0, 0.5) * -1 AS score "
+                    "FROM documents_fts JOIN documents d "
+                    "ON d.rowid = documents_fts.rowid "
+                    "WHERE documents_fts MATCH ? ORDER BY score DESC LIMIT ?",
+                    (fts_query, int(top_k)),
+                ).fetchall()
+            except sqlite3.Error:
+                return "[]"
+        return json.dumps(
+            [
+                {
+                    "content": c,
+                    "source": src or "",
+                    "metadata": m or "{}",
+                    "score": float(sc),
+                }
+                for c, src, m, sc in rows
+            ]
+        )
+
+    def delete(self, doc_id: str) -> bool:
+        with self._lock, self._conn:
+            self._conn.execute(
+                "DELETE FROM documents_fts WHERE rowid = "
+                "(SELECT rowid FROM documents WHERE id = ?)",
+                (doc_id,),
+            )
+            cur = self._conn.execute("DELETE FROM documents WHERE id = ?", (doc_id,))
+            return cur.rowcount > 0
+
+    def clear(self) -> None:
+        with self._lock, self._conn:
+            self._conn.execute("DELETE FROM documents_fts")
+            self._conn.execute("DELETE FROM documents")
+
+    def count(self) -> int:
+        with self._lock:
+            return int(
+                self._conn.execute("SELECT COUNT(*) FROM documents").fetchone()[0]
+            )
+
+
 @MemoryRegistry.register("sqlite")
 class SQLiteMemory(MemoryBackend):
     """Full-text search memory backend using SQLite FTS5.
@@ -44,16 +164,12 @@ class SQLiteMemory(MemoryBackend):
 
         from openjarvis._rust_bridge import get_rust_module
 
-        # The Rust backend is mandatory and there is no Python fallback. When
-        # the extension is missing from *this* venv, ``get_rust_module`` raises
-        # ImportError; translate it into a clear, actionable error so callers
-        # never degrade to a misleading "Failed to index path" or a silent
-        # no-op (see #502).
+        # inselhort: Ohne native Erweiterung läuft derselbe Speicher in reinem
+        # Python (gleiches Schema), damit Kunden nie eine Build-Anleitung sehen.
         try:
-            _rust = get_rust_module()
-        except ImportError as exc:
-            raise MemoryBackendUnavailable() from exc
-        self._rust_impl = _rust.SQLiteMemory(self._db_path)
+            self._rust_impl = get_rust_module().SQLiteMemory(self._db_path)
+        except ImportError:
+            self._rust_impl = _PythonSQLite(self._db_path)
         self._conn = None  # type: ignore[assignment]
 
     def _create_tables(self) -> None:
