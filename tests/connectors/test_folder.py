@@ -143,3 +143,50 @@ def test_ocr_used_for_scanned_pdf(tmp_path: Path, monkeypatch):
     assert folder._read_pdf(f).count("Gescannter Text Seite") == 2
     monkeypatch.setattr(folder, "_ocr_available", lambda: False)
     assert folder._read_pdf(f).strip() == ""
+
+
+def _extf(path: Path) -> None:
+    head = (
+        '"EXTF";700;21;"Buchungsstapel";12;20250301;;"RE";"";"";1001;5005;'
+        '20250101;4;20250101;20250131;"Januar";"";;;"EUR"\r\n'
+    )
+    cols = (
+        '"Umsatz (ohne Soll/Haben-Kz)";"Soll/Haben-Kennzeichen";"Konto";'
+        '"Gegenkonto (ohne BU-Schlüssel)";"Belegdatum";"Buchungstext"\r\n'
+    )
+    row = '1234,56;"S";1200;8400;1501;"Müller; Honorar"\r\n'
+    path.write_bytes((head + cols + row).encode("cp1252"))
+
+
+def test_datev_extf_cp1252(tmp_path: Path):
+    _extf(tmp_path / "EXTF_Buchungen.csv")
+    (tmp_path / "plain.csv").write_text("a;b\n1;2\n")
+    docs = {d.doc_id: d for d in FolderConnector(str(tmp_path)).sync()}
+    d = docs["folder:EXTF_Buchungen.csv"]
+    assert d.doc_type == "datev_export"
+    assert d.metadata["mandant"] == "5005"
+    assert d.metadata["von"] == "01.01.2025"
+    assert "Buchungsstapel" in d.content
+    assert "Buchungstext: Müller; Honorar" in d.content
+    assert "Konto: 1200" in d.content
+    assert docs["folder:plain.csv"].doc_type == "document"
+
+
+def test_gobd_index_xml(tmp_path: Path):
+    (tmp_path / "index.xml").write_text(
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<DataSet><Media><Name>CD1</Name>'
+        "<Table><URL>konten.csv</URL><Name>Konten</Name>"
+        "<VariableLength><ColumnDelimiter>;</ColumnDelimiter>"
+        "<TextEncapsulator>&quot;</TextEncapsulator>"
+        "<VariablePrimaryKey><Name>Konto</Name></VariablePrimaryKey>"
+        "<VariableColumn><Name>Bezeichnung</Name></VariableColumn>"
+        "</VariableLength></Table></Media></DataSet>",
+        encoding="utf-8",
+    )
+    table = '1200;"Bank"\r\n8400;"Erlöse"\r\n'
+    (tmp_path / "konten.csv").write_bytes(table.encode("cp1252"))
+    docs = list(FolderConnector(str(tmp_path)).sync())
+    assert [d.doc_id for d in docs] == ["folder:konten.csv"]
+    assert docs[0].title == "GoBD Konten"
+    assert "Konto: 8400 | Bezeichnung: Erlöse" in docs[0].content
