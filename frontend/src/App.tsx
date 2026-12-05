@@ -15,6 +15,7 @@ import { Toaster } from './components/ui/sonner';
 import { useAppStore } from './lib/store';
 import { fetchModels, fetchServerInfo, fetchSavings, submitSavings, isTauri } from './lib/api';
 import { OptInModal } from './components/OptInModal';
+import { LEADERBOARD_ENABLED } from './lib/supabase';
 import { UpdateChecker } from './components/Desktop/UpdateChecker';
 import { track, hashId } from './lib/analytics';
 import { offerAnalyticsChoice } from './lib/analytics-invitation';
@@ -71,17 +72,30 @@ export default function App() {
   useEffect(() => {
     if (!setupDone) return;
     let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     setModelsLoading(true);
-    fetchModels()
-      .then((m) => {
-        if (!cancelled) setModels(m);
-      })
-      // Preserve models already loaded by setup if this refresh fails.
-      .catch(() => {})
-      .finally(() => {
-        if (!cancelled) setModelsLoading(false);
-      });
-    return () => { cancelled = true; };
+    // The API server can take a while to come up after `jarvis gui`; retry
+    // instead of leaving the model list empty until a manual reload.
+    const load = (attempt: number) => {
+      fetchModels()
+        .then((m) => {
+          if (cancelled) return;
+          if (m.length > 0 || attempt >= 40) {
+            setModels(m);
+            setModelsLoading(false);
+          } else {
+            timer = setTimeout(() => load(attempt + 1), 3000);
+          }
+        })
+        // Preserve models already loaded by setup if this refresh fails.
+        .catch(() => {
+          if (cancelled) return;
+          if (attempt >= 40) setModelsLoading(false);
+          else timer = setTimeout(() => load(attempt + 1), 3000);
+        });
+    };
+    load(0);
+    return () => { cancelled = true; if (timer) clearTimeout(timer); };
   }, [setupDone, setModels, setModelsLoading]);
 
   // Fetch server info
@@ -130,7 +144,8 @@ export default function App() {
 
   // Wait for desktop setup before fetching identity or marking the dialog seen.
   useEffect(() => offerAnalyticsChoice({
-    ready: setupDone,
+    // The giveaway/leaderboard dialog only makes sense with a leaderboard key.
+    ready: setupDone && LEADERBOARD_ENABLED,
     sharingModalSeen: optInModalSeen,
     open: () => setOptInModalOpen(true),
     markSharingModalSeen: markOptInModalSeen,

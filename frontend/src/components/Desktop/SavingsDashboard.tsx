@@ -417,7 +417,7 @@ export function SavingsDashboard({ apiUrl }: { apiUrl: string }) {
       {error && <div style={styles.errorBanner}>{error}</div>}
 
       {/* Leaderboard Opt-in */}
-      {showOptIn ? (
+      {!LEADERBOARD_ENABLED ? null : showOptIn ? (
         <div style={{ ...styles.statCard, marginBottom: 24, padding: 20 }}>
           <div style={{ fontSize: 16, fontWeight: 600, marginBottom: 8, color: colors.text }}>
             Share Your Savings
