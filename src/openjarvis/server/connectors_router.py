@@ -525,9 +525,7 @@ def create_connectors_router():
                 # Filesystem connectors accept a vault / directory path.
                 if req.path:
                     instance._vault_path = req.path
-                    from pathlib import Path
-
-                    instance._connected = Path(req.path).is_dir()
+                    instance._connected = instance.is_connected()
 
             elif auth_type == "oauth":
                 # A pasted ``client_id:client_secret`` pair is NOT a completed

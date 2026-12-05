@@ -12,6 +12,7 @@ __all__ = ["Attachment", "BaseConnector", "Document", "KnowledgeStore", "SyncSta
 
 # Auto-register built-in connectors
 import openjarvis.connectors.obsidian  # noqa: F401
+import openjarvis.connectors.folder  # noqa: F401
 
 try:
     import openjarvis.connectors.gmail  # noqa: F401

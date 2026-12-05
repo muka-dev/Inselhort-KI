@@ -312,6 +312,27 @@ export const SOURCE_CATALOG: ConnectorMeta[] = [
     ],
   },
   {
+    connector_id: 'folder',
+    display_name: 'Ordner / Netzlaufwerk',
+    auth_type: 'filesystem',
+    category: 'documents',
+    icon: 'FolderOpen',
+    color: 'text-amber-300',
+    description: 'Lokaler Ordner oder Netzlaufwerk (nur lesend)',
+    unitLabel: 'files',
+    steps: [
+      {
+        label: 'Gib den Pfad an: lokal (C:\\Daten\\Kanzlei), gemapptes Laufwerk (Z:\\) oder Netzwerkfreigabe (\\\\server\\freigabe). Linux/macOS: /mnt/share. Das Laufwerk muss auf diesem Rechner erreichbar sein.',
+      },
+      {
+        label: 'Indiziert werden PDF, DOCX, TXT, MD und CSV. Es wird nur gelesen, nie geschrieben; geänderte Dateien werden beim nächsten Sync neu erfasst.',
+      },
+    ],
+    inputFields: [
+      { name: 'path', placeholder: '\\\\server\\freigabe\\Mandanten', type: 'text' },
+    ],
+  },
+  {
     connector_id: 'gdrive',
     display_name: 'Google Drive',
     auth_type: 'oauth',
