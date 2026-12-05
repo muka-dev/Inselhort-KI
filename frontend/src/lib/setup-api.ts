@@ -26,12 +26,17 @@ export interface WizardModel {
   desc: string;
 }
 
+// Matches GET /v1/memory/backends (PR 18).
 export interface WizardBackend {
   id: string;
-  title: string;
-  tech: string;
-  desc: string;
-  status: 'available' | 'soon';
+  label: string;
+  description: string;
+  size: string;
+  needs_service: boolean;
+  installed: boolean;
+  selected: boolean;
+  status: string;
+  options: { key: string; label: string; default: string }[];
 }
 
 export interface PullEvent {
@@ -52,14 +57,47 @@ export const fetchSetupState = () => getJson<{ completed: boolean }>('/v1/setup/
 export const fetchWizardHardware = () => getJson<WizardHardware>('/v1/setup/hardware');
 export const fetchWizardModels = () =>
   getJson<{ options: WizardModel[] }>('/v1/setup/models').then((r) => r.options);
-export const fetchWizardBackends = () =>
-  getJson<{ backends: WizardBackend[] }>('/v1/setup/memory-backends').then((r) => r.backends);
+const SQLITE_ONLY: WizardBackend[] = [
+  {
+    id: 'sqlite', label: 'Standard (SQLite)', size: 'small', needs_service: false,
+    description: 'One file, no maintenance. Ideal for small and mid-sized firms.',
+    installed: true, selected: true, status: 'ready', options: [],
+  },
+];
 
-export async function finishSetup(model: string, memoryBackend: string): Promise<void> {
+/** Backend list from the memory API; SQLite only while the API is not available. */
+export async function fetchWizardBackends(): Promise<WizardBackend[]> {
+  try {
+    const res = await apiFetch('/v1/memory/backends');
+    if (!res.ok) return SQLITE_ONLY;
+    return (await res.json()).backends as WizardBackend[];
+  } catch {
+    return SQLITE_ONLY;
+  }
+}
+
+/** Saves the choice via PUT /v1/memory/backend. Throws a customer-friendly message. */
+export async function selectMemoryBackend(
+  backend: string,
+  options: Record<string, string> = {},
+): Promise<void> {
+  if (backend === 'sqlite') return;
+  const res = await apiFetch('/v1/memory/backend', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ backend, options }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(typeof err.detail === 'string' ? err.detail : 'This memory could not be started.');
+  }
+}
+
+export async function finishSetup(model: string): Promise<void> {
   const res = await apiFetch('/v1/setup/finish', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ model, memory_backend: memoryBackend }),
+    body: JSON.stringify({ model }),
   });
   if (!res.ok) throw new Error(String(res.status));
 }

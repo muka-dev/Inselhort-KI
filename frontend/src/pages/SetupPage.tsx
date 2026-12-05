@@ -9,7 +9,7 @@ import { SourcePicker } from '../components/setup/SourcePicker';
 import { SourceConnectFlow } from '../components/setup/SourceConnectFlow';
 import {
   fetchWizardHardware, fetchWizardModels, fetchWizardBackends, finishSetup,
-  pullWizardModel,
+  pullWizardModel, selectMemoryBackend,
   type WizardHardware, type WizardModel, type WizardBackend, type PullEvent,
 } from '../lib/setup-api';
 
@@ -126,6 +126,9 @@ export function SetupPage() {
   const [backends, setBackends] = useState<WizardBackend[]>([]);
   const [model, setModel] = useState('');
   const [backend, setBackend] = useState('sqlite');
+  const [dsn, setDsn] = useState('');
+  const [memError, setMemError] = useState('');
+  const [memBusy, setMemBusy] = useState(false);
   const [pull, setPull] = useState<PullEvent | null>(null);
   const [pulling, setPulling] = useState(false);
   const [modelReady, setModelReady] = useState(false);
@@ -135,7 +138,10 @@ export function SetupPage() {
 
   useEffect(() => {
     fetchWizardHardware().then(setHw).catch(() => setHw(null));
-    fetchWizardBackends().then(setBackends).catch(() => {});
+    fetchWizardBackends().then((b) => {
+      setBackends(b);
+      setBackend(b.find((x) => x.selected)?.id ?? 'sqlite');
+    });
     fetchWizardModels().then((m) => {
       setModels(m);
       const rec = m.find((x) => x.recommended) ?? m[0];
@@ -171,9 +177,21 @@ export function SetupPage() {
 
   const finish = async () => {
     setSaving(true);
-    try { await finishSetup(model, backend); } catch { /* non-fatal: defaults stay */ }
+    try { await finishSetup(model); } catch { /* non-fatal: defaults stay */ }
     setSaving(false);
     nav('/', { replace: true });
+  };
+
+  const confirmMemory = async () => {
+    setMemBusy(true);
+    setMemError('');
+    try {
+      await selectMemoryBackend(backend, backend === 'pgvector' && dsn ? { dsn } : {});
+      setStep(4);
+    } catch (e) {
+      setMemError(e instanceof Error ? e.message : 'This memory could not be started.');
+    }
+    setMemBusy(false);
   };
 
   const pct = pull?.pct ?? 0;
@@ -298,12 +316,12 @@ export function SetupPage() {
             </p>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {backends.map((b) => {
-                const off = b.status !== 'available';
+                const off = !b.installed;
                 return (
                   <button
                     key={b.id}
                     disabled={off}
-                    onClick={() => setBackend(b.id)}
+                    onClick={() => { setBackend(b.id); setMemError(''); }}
                     className="text-left p-4 rounded-xl transition-all disabled:cursor-not-allowed"
                     style={{
                       ...card,
@@ -315,22 +333,31 @@ export function SetupPage() {
                   >
                     <div className="flex items-center gap-2 mb-1">
                       <Database size={16} style={{ color: 'var(--color-accent)' }} />
-                      <span className="text-sm font-semibold" style={{ color: 'var(--color-text)' }}>{b.title}</span>
+                      <span className="text-sm font-semibold" style={{ color: 'var(--color-text)' }}>{b.label}</span>
                       {b.id === 'sqlite' && (
                         <span className="text-[11px] px-2 py-0.5 rounded-full"
                           style={{ background: 'var(--color-accent-subtle)', color: 'var(--color-accent)' }}>Recommended</span>
                       )}
-                      {off && <span className="text-[11px]" style={{ color: 'var(--color-text-tertiary)' }}>Coming soon</span>}
+                      {off && <span className="text-[11px]" style={{ color: 'var(--color-text-tertiary)' }}>Not installed</span>}
                     </div>
-                    <div className="text-xs mb-1" style={{ color: 'var(--color-text-tertiary)' }}>{b.tech}</div>
-                    <div className="text-sm" style={{ color: 'var(--color-text-secondary)' }}>{b.desc}</div>
+                    <div className="text-sm" style={{ color: 'var(--color-text-secondary)' }}>{b.description}</div>
                   </button>
                 );
               })}
             </div>
+            {backend === 'pgvector' && (
+              <input
+                value={dsn}
+                onChange={(e) => setDsn(e.target.value)}
+                placeholder="postgresql://localhost/inselhort"
+                className="mt-4 w-full px-3 py-2 rounded-lg text-sm"
+                style={{ ...card, color: 'var(--color-text)' }}
+              />
+            )}
+            {memError && <p className="text-xs mt-3" style={{ color: '#d97706' }}>{memError}</p>}
             <div className="flex justify-between mt-8">
               <Ghost onClick={() => setStep(2)}><ArrowLeft size={16} /> Back</Ghost>
-              <Primary onClick={() => setStep(4)}>Continue <ArrowRight size={16} /></Primary>
+              <Primary onClick={confirmMemory} disabled={memBusy}>Continue <ArrowRight size={16} /></Primary>
             </div>
           </div>
         )}
@@ -364,7 +391,7 @@ export function SetupPage() {
             <h2 className="text-2xl font-semibold mb-3" style={{ color: 'var(--color-text)' }}>Your box is ready</h2>
             <div className="text-sm mb-8 flex flex-col gap-1" style={{ color: 'var(--color-text-secondary)' }}>
               <span>Model: {chosen?.family ?? 'default'}{modelReady ? '' : ' (will be loaded on first use)'}</span>
-              <span>Memory: {backends.find((b) => b.id === backend)?.title ?? 'Standard'}</span>
+              <span>Memory: {backends.find((b) => b.id === backend)?.label ?? 'Standard'}</span>
             </div>
             <Primary onClick={finish} disabled={saving}>
               {saving ? <Loader2 size={16} className="animate-spin" /> : null} Open the assistant <ArrowRight size={16} />

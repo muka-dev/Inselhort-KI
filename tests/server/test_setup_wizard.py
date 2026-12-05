@@ -23,7 +23,7 @@ def test_set_toml_key_replaces_and_creates():
     t = '[intelligence]\ndefault_model = "a"\nother = 1\n\n[x]\ny = 2\n'
     out = _set_toml_key(t, "intelligence", "default_model", "b")
     assert 'default_model = "b"' in out and "other = 1" in out and "[x]" in out
-    out2 = _set_toml_key(t, "tools.storage", "default_backend", "sqlite")
-    assert "[tools.storage]\ndefault_backend = \"sqlite\"" in out2
+    out2 = _set_toml_key(t, "agent", "default_agent", "simple")
+    assert '[agent]\ndefault_agent = "simple"' in out2
     out3 = _set_toml_key("[intelligence]\n", "intelligence", "default_model", "m")
     assert 'default_model = "m"' in out3

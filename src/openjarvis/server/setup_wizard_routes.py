@@ -29,34 +29,6 @@ router = APIRouter(prefix="/v1/setup", tags=["setup-wizard"])
 
 DONE_MARKER = DEFAULT_CONFIG_DIR / "inselhort-setup-done"
 
-# Speicher-Backends: id -> (Titel, Beschreibung, Registry-Schlüssel)
-MEMORY_BACKENDS: List[Dict[str, str]] = [
-    {
-        "id": "sqlite",
-        "title": "Standard",
-        "tech": "SQLite",
-        "desc": "One file, no maintenance. Ideal for small and mid-sized firms.",
-    },
-    {
-        "id": "postgresql",
-        "title": "Database server",
-        "tech": "PostgreSQL",
-        "desc": "For large archives and many users at the same time.",
-    },
-    {
-        "id": "qdrant",
-        "title": "Fast search",
-        "tech": "Qdrant",
-        "desc": "Built for very many documents and quick results.",
-    },
-    {
-        "id": "lancedb",
-        "title": "Compact",
-        "tech": "LanceDB",
-        "desc": "Light on memory, a good fit for small devices.",
-    },
-]
-
 # Mistral als EU-Option neben Qwen: (max. nutzbarer Speicher in GB, Modell, Größe GB)
 _MISTRAL_TIERS = [(8.0, "ministral-3:3b", 3.0), (10_000.0, "ministral-3:8b", 6.0)]
 
@@ -141,15 +113,6 @@ def build_model_options(
     return options
 
 
-def _backend_status(backend_id: str) -> str:
-    from openjarvis.core.registry import MemoryRegistry
-
-    try:
-        return "available" if backend_id in MemoryRegistry.keys() else "soon"
-    except Exception:
-        return "available" if backend_id == "sqlite" else "soon"
-
-
 def _set_toml_key(text: str, section: str, key: str, value: str) -> str:
     """Setzt ``key = "value"`` in ``[section]`` und lässt alles andere unberührt."""
     line = f'{key} = "{value}"'
@@ -199,12 +162,6 @@ async def setup_models(request: Request) -> Dict[str, Any]:
     except Exception:
         pass
     return {"options": build_model_options(hw["usable_model_gb"], installed)}
-
-
-@router.get("/memory-backends")
-async def setup_memory_backends() -> Dict[str, Any]:
-    items = [{**b, "status": _backend_status(b["id"])} for b in MEMORY_BACKENDS]
-    return {"backends": items}
 
 
 @router.post("/pull")
@@ -278,21 +235,16 @@ async def setup_finish(request: Request) -> Dict[str, Any]:
     """Schreibt Modell und Speicher in die Konfiguration, markiert Abschluss."""
     body = await request.json()
     model = str(body.get("model", "")).strip()
-    backend = str(body.get("memory_backend", "sqlite")).strip()
     if not re.fullmatch(r"[A-Za-z0-9._:/-]{0,80}", model):
         raise HTTPException(status_code=400, detail="Invalid model selection.")
-    known = {b["id"] for b in MEMORY_BACKENDS}
-    if backend not in known or _backend_status(backend) != "available":
-        backend = "sqlite"
     path = Path(DEFAULT_CONFIG_PATH)
     text = path.read_text(encoding="utf-8") if path.exists() else ""
     if model:
         text = _set_toml_key(text, "intelligence", "default_model", model)
-    text = _set_toml_key(text, "tools.storage", "default_backend", backend)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding="utf-8")
     DONE_MARKER.write_text("ok\n", encoding="utf-8")
-    return {"status": "ok", "memory_backend": backend}
+    return {"status": "ok"}
 
 
 __all__ = ["router"]
