@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { useAppStore } from '../../lib/store';
 import { getBase, authHeaders } from '../../lib/api';
+import { LEADERBOARD_ENABLED } from '../../lib/supabase';
 
 interface EnergyData {
   total_energy_j?: number;
@@ -210,8 +211,8 @@ export function SystemPanel() {
 
         </section>
 
-        {/* Leaderboard / Share */}
-        <section>
+        {/* Leaderboard / Share (hidden when no leaderboard key is built in) */}
+        {LEADERBOARD_ENABLED && <section>
           <h4
             className="text-[11px] font-medium uppercase tracking-wide mb-2"
             style={{ color: 'var(--color-text-tertiary)' }}
@@ -268,7 +269,7 @@ export function SystemPanel() {
             <ExternalLink size={10} />
             View Leaderboard
           </a>
-        </section>
+        </section>}
       </div>
     </div>
   );
