@@ -11,7 +11,11 @@ export const SHOW_CLOUD_SOURCES: boolean =
 const LOCAL_SOURCES = new Set(['upload', 'obsidian', 'folder', 'imap']);
 
 export function isSourceVisible(connectorId: string): boolean {
-  return SHOW_CLOUD_SOURCES || LOCAL_SOURCES.has(connectorId);
+  return (
+    SHOW_CLOUD_SOURCES ||
+    LOCAL_SOURCES.has(connectorId) ||
+    connectorId.startsWith('folder-')
+  );
 }
 
 // Reine Internetquellen ohne eigene Daten: immer ausgeblendet (auch wenn "verbunden"),

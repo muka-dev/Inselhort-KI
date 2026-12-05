@@ -325,7 +325,7 @@ export const SOURCE_CATALOG: ConnectorMeta[] = [
         label: 'Gib den Pfad an: lokal (C:\\Daten\\Kanzlei), gemapptes Laufwerk (Z:\\) oder Netzwerkfreigabe (\\\\server\\freigabe). Linux/macOS: /mnt/share. Das Laufwerk muss auf diesem Rechner erreichbar sein.',
       },
       {
-        label: 'Indiziert werden PDF, DOCX, TXT, MD und CSV. Es wird nur gelesen, nie geschrieben; geänderte Dateien werden beim nächsten Sync neu erfasst.',
+        label: 'Indiziert werden PDF (Scans per OCR), DOCX, TXT, MD, CSV und DATEV-Exporte. Es wird nur gelesen, nie geschrieben. Du kannst mehrere Ordner hinzufügen: jeder bekommt eine eigene Kachel mit Sync und Entfernen; Änderungen und gelöschte Dateien werden beim Sync übernommen.',
       },
     ],
     inputFields: [
