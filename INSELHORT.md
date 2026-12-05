@@ -24,3 +24,8 @@ git push origin inselhort
 
 Danach im Box-Repo `OPENJARVIS_REF` auf den neuen Commit von `inselhort` setzen, Stack bauen und
 `netz/check-offline.sh` laufen lassen. Erst dann ausliefern.
+
+## Datenquelle „Ordner / Netzlaufwerk“: OCR und Löschungen
+
+- Scan-PDFs ohne Textebene werden lokal per Tesseract gelesen, sobald `tesseract` installiert ist (Debian/Ubuntu: `apt install tesseract-ocr tesseract-ocr-deu`, Windows: UB-Mannheim-Build mit Sprachpaket deu). Ohne Tesseract bleiben Scans leer. Steuerung: `INSELHORT_OCR=0` (aus), `INSELHORT_OCR_LANG` (Standard `deu`, z. B. `deu+eng`). Maximal 200 Seiten je PDF, kein Netzwerkverkehr.
+- Beim Re-Index werden Dateien, die im Ordner nicht mehr existieren, aus dem Index entfernt. Das passiert nur nach vollständigem, fehlerfreiem Durchlauf und nie, wenn der Ordner leer oder nicht erreichbar ist.

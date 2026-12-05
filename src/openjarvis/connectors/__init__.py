@@ -11,8 +11,8 @@ from openjarvis.connectors.store import KnowledgeStore
 __all__ = ["Attachment", "BaseConnector", "Document", "KnowledgeStore", "SyncStatus"]
 
 # Auto-register built-in connectors
-import openjarvis.connectors.obsidian  # noqa: F401
 import openjarvis.connectors.folder  # noqa: F401
+import openjarvis.connectors.obsidian  # noqa: F401
 
 try:
     import openjarvis.connectors.gmail  # noqa: F401

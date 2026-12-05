@@ -82,3 +82,64 @@ def test_unreadable_file_skipped(tmp_path: Path):
     (tmp_path / "ok.txt").write_text("fein")
     docs = list(FolderConnector(str(tmp_path)).sync())
     assert [d.doc_id for d in docs] == ["folder:ok.txt"]
+
+
+def test_current_doc_ids_and_prune(tmp_path: Path):
+    from openjarvis.connectors.pipeline import IngestionPipeline
+    from openjarvis.connectors.store import KnowledgeStore
+    from openjarvis.connectors.sync_engine import SyncEngine
+
+    root = tmp_path / "root"
+    root.mkdir()
+    (root / "a.txt").write_text("alpha")
+    (root / "b.txt").write_text("beta")
+    store = KnowledgeStore(str(tmp_path / "k.db"))
+    engine = SyncEngine(IngestionPipeline(store), state_db=str(tmp_path / "s.db"))
+    conn = FolderConnector(str(root))
+    engine.sync(conn)
+    assert store.doc_ids_for_source("folder") == {"folder:a.txt", "folder:b.txt"}
+    (root / "b.txt").unlink()
+    engine.sync(conn)
+    assert store.doc_ids_for_source("folder") == {"folder:a.txt"}
+    # leerer/nicht erreichbarer Share löscht nichts
+    (root / "a.txt").unlink()
+    engine.sync(conn)
+    assert store.doc_ids_for_source("folder") == {"folder:a.txt"}
+
+
+def test_no_prune_when_walk_incomplete(tmp_path: Path):
+    (tmp_path / "a.txt").write_text("x")
+    conn = FolderConnector(str(tmp_path))
+    gen = conn.sync()
+    next(gen)  # nicht zu Ende iteriert
+    assert conn.current_doc_ids() is None
+
+
+def test_ocr_used_for_scanned_pdf(tmp_path: Path, monkeypatch):
+    import sys
+    import types
+
+    from openjarvis.connectors import folder
+
+    class Page:
+        def extract_text(self):
+            return ""
+
+    class Pdf:
+        pages = [Page(), Page()]
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    fake = types.SimpleNamespace(open=lambda p: Pdf())
+    monkeypatch.setitem(sys.modules, "pdfplumber", fake)
+    monkeypatch.setattr(folder, "_ocr_available", lambda: True)
+    monkeypatch.setattr(folder, "_ocr_page", lambda page: "Gescannter Text Seite")
+    f = tmp_path / "scan.pdf"
+    f.write_bytes(b"%PDF")
+    assert folder._read_pdf(f).count("Gescannter Text Seite") == 2
+    monkeypatch.setattr(folder, "_ocr_available", lambda: False)
+    assert folder._read_pdf(f).strip() == ""

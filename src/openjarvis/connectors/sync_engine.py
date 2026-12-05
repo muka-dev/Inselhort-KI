@@ -170,6 +170,8 @@ class SyncEngine:
             )
             return items_ingested
 
+        self._prune_deleted(connector)
+
         # Final checkpoint on successful completion — clear any previous
         # error and advance the watermark to when this sync started.
         self._save_checkpoint(
@@ -180,6 +182,30 @@ class SyncEngine:
             last_sync=sync_started_at,
         )
         return items_ingested
+
+    def _prune_deleted(self, connector: BaseConnector) -> int:
+        """Drop indexed docs the source no longer has (opt-in per connector).
+
+        A connector opts in by providing ``current_doc_ids()`` which returns the
+        full set of doc_ids that exist now, or ``None`` when it could not
+        enumerate reliably (e.g. an unreachable share). Pruning is skipped when
+        the source reports nothing at all, so an unmounted drive never wipes
+        the index.
+        """
+        getter = getattr(connector, "current_doc_ids", None)
+        store = getattr(self._pipeline, "_store", None)
+        if getter is None or not hasattr(store, "doc_ids_for_source"):
+            return 0
+        current = getter()
+        if current is None:
+            return 0
+        known = store.doc_ids_for_source(connector.connector_id)
+        stale = known - set(current)
+        if not stale or not current:
+            return 0
+        for doc_id in stale:
+            store.delete(doc_id)
+        return len(stale)
 
     def close(self) -> None:
         """Close the checkpoint database connection."""
