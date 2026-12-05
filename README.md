@@ -1,6 +1,9 @@
 <div align="center">
 
-<img alt="Inselhort" src="assets/inselhort_logo.png" width="420">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/inselhort_logo_dark.png">
+  <img alt="Inselhort" src="assets/inselhort_logo.png" width="420">
+</picture>
 
 # Inselhort KI
 
