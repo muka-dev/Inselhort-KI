@@ -515,6 +515,7 @@ const iconMap: Record<string, LucideIcon> = {
   dropbox: Package,
   notion: BookText,
   obsidian: FileText,
+  folder: FolderOpen,
   apple_notes: StickyNote,
   granola: FileText,
   gcalendar: CalendarDays,
