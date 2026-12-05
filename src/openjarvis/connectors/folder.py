@@ -17,6 +17,9 @@ from __future__ import annotations
 
 import logging
 import os
+import shutil
+import subprocess
+import tempfile
 import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
@@ -52,13 +55,46 @@ def _read_docx(path: Path) -> str:
     return "\n\n".join(paras)
 
 
+OCR_ENV = "INSELHORT_OCR"  # "0" schaltet OCR ab
+OCR_LANG_ENV = "INSELHORT_OCR_LANG"  # Standard: deu
+OCR_MAX_PAGES = 200
+_MIN_TEXT_CHARS = 20  # weniger Text je Seite = Scan, OCR nötig
+
+
+def _ocr_available() -> bool:
+    return os.environ.get(OCR_ENV, "1") != "0" and shutil.which("tesseract") is not None
+
+
+def _ocr_page(page: object) -> str:
+    """Seite lokal rendern und mit Tesseract lesen (kein Netzwerk)."""
+    lang = os.environ.get(OCR_LANG_ENV, "deu")
+    with tempfile.TemporaryDirectory() as tmp:
+        img = Path(tmp) / "p.png"
+        page.to_image(resolution=200).save(str(img))  # type: ignore[attr-defined]
+        res = subprocess.run(
+            ["tesseract", str(img), "stdout", "-l", lang],
+            capture_output=True,
+            text=True,
+            timeout=120,
+            check=False,
+        )
+    return res.stdout if res.returncode == 0 else ""
+
+
 def _read_pdf(path: Path) -> str:
     try:
         import pdfplumber  # type: ignore[import-untyped]
     except ImportError as exc:  # pragma: no cover - depends on env
         raise RuntimeError("PDF benötigt pdfplumber (pip install pdfplumber)") from exc
+    ocr = _ocr_available()
+    parts: List[str] = []
     with pdfplumber.open(path) as pdf:
-        return "\n\n".join((p.extract_text() or "") for p in pdf.pages)
+        for i, page in enumerate(pdf.pages):
+            text = page.extract_text() or ""
+            if ocr and len(text.strip()) < _MIN_TEXT_CHARS and i < OCR_MAX_PAGES:
+                text = _ocr_page(page) or text
+            parts.append(text)
+    return "\n\n".join(parts)
 
 
 _EXTRACTORS: Dict[str, Callable[[Path], str]] = {
@@ -107,6 +143,11 @@ class FolderConnector(BaseConnector):
         self._connected = False
         self._items_synced = 0
         self._items_total = 0
+        self._last_doc_ids: Optional[set] = None
+
+    def current_doc_ids(self) -> Optional[set]:
+        """Alle aktuell vorhandenen doc_ids (None, wenn nicht verlässlich)."""
+        return self._last_doc_ids
 
     def _path_allowed(self) -> bool:
         roots = allowed_roots()
@@ -129,17 +170,22 @@ class FolderConnector(BaseConnector):
         since: Optional[datetime] = None,
         cursor: Optional[str] = None,  # noqa: ARG002
     ) -> Iterator[Document]:
+        self._last_doc_ids = None
         if not self.is_connected():
             return
         root = Path(self._vault_path)
         candidates: List[Path] = []
-        for cur, dirs, files in os.walk(root, followlinks=False):
+        walk_errors: List[OSError] = []
+        for cur, dirs, files in os.walk(
+            root, followlinks=False, onerror=walk_errors.append
+        ):
             dirs[:] = [d for d in dirs if d not in _SKIP_DIRS and not d.startswith(".")]
             for name in files:
                 p = Path(cur) / name
                 if p.suffix.lower() in self._extensions and not p.is_symlink():
                     candidates.append(p)
         self._items_total = len(candidates)
+        walked_ids = {f"folder:{p.relative_to(root).as_posix()}" for p in candidates}
         synced = 0
         for p in candidates:
             try:
@@ -172,6 +218,9 @@ class FolderConnector(BaseConnector):
                 },
             )
         self._items_synced = synced
+        # Erst nach vollständigem Durchlauf melden, sonst nie löschen.
+        if not walk_errors:
+            self._last_doc_ids = walked_ids
 
     def sync_status(self) -> SyncStatus:
         return SyncStatus(
