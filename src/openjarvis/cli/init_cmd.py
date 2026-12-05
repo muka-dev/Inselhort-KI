@@ -375,9 +375,11 @@ def init(
     if hw.gpu:
         mem_label = "unified memory" if hw.gpu.vendor == "apple" else "VRAM"
         gpu = hw.gpu
-        console.print(
-            f"  GPU      : {gpu.name} ({gpu.vram_gb} GB {mem_label}, x{gpu.count})"
-        )
+        if gpu.vram_gb > 0:
+            detail = f"{gpu.vram_gb} GB {mem_label}, x{gpu.count}"
+        else:
+            detail = "shared system memory"
+        console.print(f"  GPU      : {gpu.name} ({detail})")
     else:
         console.print("  GPU      : none detected")
 
