@@ -23,7 +23,7 @@ import {
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { SOURCE_CATALOG } from '../types/connectors';
-import { isSourceVisible } from '../lib/brand';
+import { isSourceVisible, SHOW_CLOUD_SOURCES } from '../lib/brand';
 import type { ConnectRequest, ConnectorMeta, SyncStatus, OAuthSetupInfo } from '../types/connectors';
 import { listConnectors, connectSource, disconnectSourceUntilComplete, getConnector, getSyncStatus, triggerSync, startServerOAuth } from '../lib/connectors-api';
 
@@ -2336,7 +2336,7 @@ export function DataSourcesPage() {
 
   const tabs = [
     { id: 'sources' as const, label: 'Data Sources', icon: Database },
-    { id: 'messaging' as const, label: 'Messaging Channels', icon: MessageSquare },
+    ...(SHOW_CLOUD_SOURCES ? [{ id: 'messaging' as const, label: 'Messaging Channels', icon: MessageSquare }] : []),
     { id: 'memory' as const, label: 'Memory', icon: Brain },
   ];
 
@@ -2345,10 +2345,10 @@ export function DataSourcesPage() {
       <div className="max-w-5xl mx-auto">
       <header className="mb-6">
         <h1 className="text-lg font-semibold" style={{ color: 'var(--color-text)' }}>
-          Data Sources, Channels &amp; Memory
+          {SHOW_CLOUD_SOURCES ? 'Data Sources, Channels & Memory' : 'Data Sources & Memory'}
         </h1>
         <p className="text-sm mt-2 max-w-2xl" style={{ color: 'var(--color-text-secondary)' }}>
-          Connect local files and internal-network data so the assistant can search across everything, and set up messaging channels to chat from your phone.
+          Connect local files and internal-network data so the assistant can search across everything.
         </p>
       </header>
 
