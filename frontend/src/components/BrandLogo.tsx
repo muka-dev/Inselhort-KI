@@ -1,6 +1,6 @@
 import { BRAND_NAME } from '../lib/brand';
 
-/** Inselhort-Wortbildmarke; wechselt per CSS zwischen hellem und dunklem Theme. */
+/** InselHort-Wortbildmarke; wechselt per CSS zwischen hellem und dunklem Theme. */
 export function BrandLogo({ height = 28, className = '' }: { height?: number; className?: string }) {
   return (
     <span className={`inline-flex items-center ${className}`}>

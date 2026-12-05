@@ -247,8 +247,8 @@ def create_app(
     )
 
     app = FastAPI(
-        title="OpenJarvis API",
-        description="OpenAI-compatible API server for OpenJarvis",
+        title="InselHort API",
+        description="OpenAI-compatible API server for InselHort",
         version="0.1.0",
     )
 
