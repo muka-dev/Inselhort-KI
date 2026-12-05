@@ -1,0 +1,377 @@
+import { useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router';
+import {
+  CheckCircle2, AlertTriangle, Cpu, MemoryStick, HardDrive, Zap, Loader2,
+  Database, ShieldCheck, ArrowRight, ArrowLeft, Download,
+} from 'lucide-react';
+import { BrandLogo } from '../components/BrandLogo';
+import { SourcePicker } from '../components/setup/SourcePicker';
+import { SourceConnectFlow } from '../components/setup/SourceConnectFlow';
+import {
+  fetchWizardHardware, fetchWizardModels, fetchWizardBackends, finishSetup,
+  pullWizardModel,
+  type WizardHardware, type WizardModel, type WizardBackend, type PullEvent,
+} from '../lib/setup-api';
+
+const STEPS = ['Welcome', 'Check', 'Model', 'Memory', 'Sources', 'Done'] as const;
+
+const card = {
+  background: 'var(--color-surface)',
+  border: '1px solid var(--color-border)',
+} as const;
+
+function Primary({ children, onClick, disabled }: {
+  children: React.ReactNode; onClick: () => void; disabled?: boolean;
+}) {
+  return (
+    <button
+      onClick={onClick}
+      disabled={disabled}
+      className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg text-sm font-medium cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+      style={{ background: 'var(--color-accent)', color: 'white' }}
+    >
+      {children}
+    </button>
+  );
+}
+
+function Ghost({ children, onClick }: { children: React.ReactNode; onClick: () => void }) {
+  return (
+    <button
+      onClick={onClick}
+      className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg text-sm cursor-pointer"
+      style={{ color: 'var(--color-text-secondary)' }}
+    >
+      {children}
+    </button>
+  );
+}
+
+function Stat({ icon: Icon, label, value, ok }: {
+  icon: typeof Cpu; label: string; value: string; ok?: boolean;
+}) {
+  return (
+    <div className="flex items-center gap-3 p-4 rounded-xl" style={card}>
+      <div
+        className="w-10 h-10 rounded-lg flex items-center justify-center shrink-0"
+        style={{ background: 'var(--color-accent-subtle)', color: 'var(--color-accent)' }}
+      >
+        <Icon size={18} />
+      </div>
+      <div className="min-w-0 flex-1">
+        <div className="text-xs" style={{ color: 'var(--color-text-tertiary)' }}>{label}</div>
+        <div className="text-sm font-medium truncate" style={{ color: 'var(--color-text)' }}>{value}</div>
+      </div>
+      {ok !== undefined && (ok
+        ? <CheckCircle2 size={18} style={{ color: '#16a34a' }} />
+        : <AlertTriangle size={18} style={{ color: '#d97706' }} />)}
+    </div>
+  );
+}
+
+function ModelStep({ models, selected, onSelect, hardware }: {
+  models: WizardModel[]; selected: string; onSelect: (id: string) => void;
+  hardware: WizardHardware | null;
+}) {
+  return (
+    <div className="flex flex-col gap-3">
+      {models.map((m) => (
+        <button
+          key={m.id}
+          onClick={() => onSelect(m.id)}
+          className="text-left p-4 rounded-xl cursor-pointer transition-all"
+          style={{
+            ...card,
+            borderColor: selected === m.id ? 'var(--color-accent)' : 'var(--color-border)',
+            boxShadow: selected === m.id ? '0 0 0 3px var(--color-accent-subtle)' : 'none',
+          }}
+        >
+          <div className="flex items-center gap-2 mb-1">
+            <span className="font-semibold text-sm" style={{ color: 'var(--color-text)' }}>{m.family}</span>
+            {m.recommended && (
+              <span className="text-[11px] px-2 py-0.5 rounded-full"
+                style={{ background: 'var(--color-accent-subtle)', color: 'var(--color-accent)' }}>
+                Recommended
+              </span>
+            )}
+            {m.installed && (
+              <span className="text-[11px] px-2 py-0.5 rounded-full"
+                style={{ background: 'rgba(22,163,74,0.1)', color: '#16a34a' }}>
+                Already installed
+              </span>
+            )}
+          </div>
+          <div className="text-sm mb-2" style={{ color: 'var(--color-text-secondary)' }}>{m.desc}</div>
+          <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs" style={{ color: 'var(--color-text-tertiary)' }}>
+            <span>{m.origin}</span>
+            <span>{m.installed ? 'No download needed' : `Download ca. ${m.size_gb} GB, about ${m.minutes} min.`}</span>
+            {!m.fits && <span style={{ color: '#d97706' }}>May run slowly on this hardware</span>}
+          </div>
+        </button>
+      ))}
+      {hardware && hardware.free_disk_gb < 10 && (
+        <div className="text-xs" style={{ color: '#d97706' }}>
+          Only {hardware.free_disk_gb} GB of storage are free. Please free up space before downloading.
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function SetupPage() {
+  const nav = useNavigate();
+  const [step, setStep] = useState(0);
+  const [hw, setHw] = useState<WizardHardware | null>(null);
+  const [models, setModels] = useState<WizardModel[]>([]);
+  const [backends, setBackends] = useState<WizardBackend[]>([]);
+  const [model, setModel] = useState('');
+  const [backend, setBackend] = useState('sqlite');
+  const [pull, setPull] = useState<PullEvent | null>(null);
+  const [pulling, setPulling] = useState(false);
+  const [modelReady, setModelReady] = useState(false);
+  const [srcIds, setSrcIds] = useState<string[] | null>(null);
+  const [saving, setSaving] = useState(false);
+  const abortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    fetchWizardHardware().then(setHw).catch(() => setHw(null));
+    fetchWizardBackends().then(setBackends).catch(() => {});
+    fetchWizardModels().then((m) => {
+      setModels(m);
+      const rec = m.find((x) => x.recommended) ?? m[0];
+      if (rec) setModel(rec.id);
+    }).catch(() => {});
+    return () => abortRef.current?.abort();
+  }, []);
+
+  const chosen = models.find((m) => m.id === model);
+
+  const startPull = async () => {
+    if (!chosen) return;
+    if (chosen.installed) { setModelReady(true); setStep(3); return; }
+    setPulling(true);
+    setPull({ pct: 0, status: 'prepare' });
+    const ac = new AbortController();
+    abortRef.current = ac;
+    let failed = false;
+    try {
+      await pullWizardModel(chosen.id, (e) => {
+        setPull(e);
+        if (e.error) failed = true;
+      }, ac.signal);
+    } catch {
+      if (!ac.signal.aborted) {
+        failed = true;
+        setPull({ error: 'The connection was interrupted. Please try again.' });
+      }
+    }
+    setPulling(false);
+    if (!failed && !ac.signal.aborted) { setModelReady(true); setStep(3); }
+  };
+
+  const finish = async () => {
+    setSaving(true);
+    try { await finishSetup(model, backend); } catch { /* non-fatal: defaults stay */ }
+    setSaving(false);
+    nav('/', { replace: true });
+  };
+
+  const pct = pull?.pct ?? 0;
+
+  return (
+    <div className="fixed inset-0 overflow-auto flex items-center justify-center" style={{ background: 'var(--color-bg)' }}>
+      <div className="w-full max-w-2xl mx-6 my-8 p-8 rounded-2xl"
+        style={{ background: 'var(--color-bg-secondary)', border: '1px solid var(--color-border)' }}>
+        {/* progress */}
+        <div className="flex items-center gap-1.5 mb-8" aria-label="Progress">
+          {STEPS.map((s, i) => (
+            <div key={s} className="flex-1">
+              <div className="h-1.5 rounded-full transition-all"
+                style={{ background: i <= step ? 'var(--color-accent)' : 'var(--color-bg-tertiary)' }} />
+              <div className="text-[11px] mt-1.5"
+                style={{ color: i === step ? 'var(--color-text)' : 'var(--color-text-tertiary)' }}>{s}</div>
+            </div>
+          ))}
+        </div>
+
+        {step === 0 && (
+          <div className="text-center py-4">
+            <div className="flex justify-center mb-6"><BrandLogo height={56} /></div>
+            <h1 className="text-2xl font-semibold mb-3" style={{ color: 'var(--color-text)' }}>Welcome</h1>
+            <p className="text-sm mb-2" style={{ color: 'var(--color-text-secondary)' }}>
+              We will set up your box in a few minutes.
+            </p>
+            <p className="text-sm mb-8 inline-flex items-center gap-2" style={{ color: 'var(--color-text-secondary)' }}>
+              <ShieldCheck size={16} style={{ color: 'var(--color-accent)' }} />
+              Everything stays on this box. Your documents never leave your network.
+            </p>
+            <div><Primary onClick={() => setStep(1)}>Get started <ArrowRight size={16} /></Primary></div>
+          </div>
+        )}
+
+        {step === 1 && (
+          <div>
+            <h2 className="text-xl font-semibold mb-1" style={{ color: 'var(--color-text)' }}>Checking your box</h2>
+            <p className="text-sm mb-5" style={{ color: 'var(--color-text-secondary)' }}>
+              We pick the AI models that run well on this hardware.
+            </p>
+            {!hw ? (
+              <div className="flex items-center gap-2 text-sm" style={{ color: 'var(--color-text-secondary)' }}>
+                <Loader2 size={16} className="animate-spin" /> Looking at your hardware...
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <Stat icon={Cpu} label="Processor" value={`${hw.cpu} (${hw.cores} cores)`} />
+                <Stat icon={MemoryStick} label="Memory" value={`${hw.ram_gb} GB`}
+                  ok={hw.checks.find((c) => c.key === 'ram')?.ok} />
+                <Stat icon={Zap} label="Graphics" value={hw.gpu ?? 'Processor only'} />
+                <Stat icon={HardDrive} label="Free storage" value={`${hw.free_disk_gb} GB`}
+                  ok={hw.checks.find((c) => c.key === 'disk')?.ok} />
+              </div>
+            )}
+            {hw?.status === 'limited' && (
+              <p className="text-xs mt-4" style={{ color: '#d97706' }}>
+                This box is a little tight on resources. Smaller models will run best.
+              </p>
+            )}
+            <div className="flex justify-between mt-8">
+              <Ghost onClick={() => setStep(0)}><ArrowLeft size={16} /> Back</Ghost>
+              <Primary onClick={() => setStep(2)} disabled={!hw}>Continue <ArrowRight size={16} /></Primary>
+            </div>
+          </div>
+        )}
+
+        {step === 2 && (
+          <div>
+            <h2 className="text-xl font-semibold mb-1" style={{ color: 'var(--color-text)' }}>Choose your AI model</h2>
+            <p className="text-sm mb-5" style={{ color: 'var(--color-text-secondary)' }}>
+              The model is downloaded once. After that it runs fully offline.
+            </p>
+            {models.length === 0 ? (
+              <div className="flex items-center gap-2 text-sm" style={{ color: 'var(--color-text-secondary)' }}>
+                <Loader2 size={16} className="animate-spin" /> Loading suggestions...
+              </div>
+            ) : pulling || pull ? (
+              <div className="p-5 rounded-xl" style={card}>
+                <div className="flex items-center gap-2 mb-3 text-sm font-medium" style={{ color: 'var(--color-text)' }}>
+                  <Download size={16} style={{ color: 'var(--color-accent)' }} />
+                  {pull?.error ? 'Download paused' : `Downloading ${chosen?.family ?? 'model'}`}
+                </div>
+                <div className="h-2.5 rounded-full overflow-hidden" style={{ background: 'var(--color-bg-tertiary)' }}>
+                  <div className="h-full rounded-full transition-all"
+                    style={{ width: `${pct}%`, background: pull?.error ? '#d97706' : 'var(--color-accent)' }} />
+                </div>
+                <div className="text-xs mt-2" style={{ color: pull?.error ? '#d97706' : 'var(--color-text-tertiary)' }}>
+                  {pull?.error
+                    ? pull.error
+                    : pull?.total_gb
+                      ? `${pull.done_gb} of ${pull.total_gb} GB (${pct}%)`
+                      : 'Preparing...'}
+                </div>
+              </div>
+            ) : (
+              <ModelStep models={models} selected={model} onSelect={setModel} hardware={hw} />
+            )}
+            <div className="flex justify-between mt-8">
+              <Ghost onClick={() => { abortRef.current?.abort(); setPull(null); setPulling(false); setStep(1); }}>
+                <ArrowLeft size={16} /> Back
+              </Ghost>
+              {pull?.error ? (
+                <div className="flex gap-2">
+                  <Ghost onClick={() => setPull(null)}>Change model</Ghost>
+                  <Primary onClick={startPull}>Try again</Primary>
+                </div>
+              ) : (
+                <Primary onClick={startPull} disabled={!chosen || pulling}>
+                  {chosen?.installed ? 'Continue' : 'Download and continue'} <ArrowRight size={16} />
+                </Primary>
+              )}
+            </div>
+          </div>
+        )}
+
+        {step === 3 && (
+          <div>
+            <h2 className="text-xl font-semibold mb-1" style={{ color: 'var(--color-text)' }}>How should your box remember?</h2>
+            <p className="text-sm mb-5" style={{ color: 'var(--color-text-secondary)' }}>
+              This is where your documents are indexed. The standard works for most firms.
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {backends.map((b) => {
+                const off = b.status !== 'available';
+                return (
+                  <button
+                    key={b.id}
+                    disabled={off}
+                    onClick={() => setBackend(b.id)}
+                    className="text-left p-4 rounded-xl transition-all disabled:cursor-not-allowed"
+                    style={{
+                      ...card,
+                      opacity: off ? 0.55 : 1,
+                      cursor: off ? 'not-allowed' : 'pointer',
+                      borderColor: backend === b.id ? 'var(--color-accent)' : 'var(--color-border)',
+                      boxShadow: backend === b.id ? '0 0 0 3px var(--color-accent-subtle)' : 'none',
+                    }}
+                  >
+                    <div className="flex items-center gap-2 mb-1">
+                      <Database size={16} style={{ color: 'var(--color-accent)' }} />
+                      <span className="text-sm font-semibold" style={{ color: 'var(--color-text)' }}>{b.title}</span>
+                      {b.id === 'sqlite' && (
+                        <span className="text-[11px] px-2 py-0.5 rounded-full"
+                          style={{ background: 'var(--color-accent-subtle)', color: 'var(--color-accent)' }}>Recommended</span>
+                      )}
+                      {off && <span className="text-[11px]" style={{ color: 'var(--color-text-tertiary)' }}>Coming soon</span>}
+                    </div>
+                    <div className="text-xs mb-1" style={{ color: 'var(--color-text-tertiary)' }}>{b.tech}</div>
+                    <div className="text-sm" style={{ color: 'var(--color-text-secondary)' }}>{b.desc}</div>
+                  </button>
+                );
+              })}
+            </div>
+            <div className="flex justify-between mt-8">
+              <Ghost onClick={() => setStep(2)}><ArrowLeft size={16} /> Back</Ghost>
+              <Primary onClick={() => setStep(4)}>Continue <ArrowRight size={16} /></Primary>
+            </div>
+          </div>
+        )}
+
+        {step === 4 && (
+          <div>
+            <h2 className="text-xl font-semibold mb-1" style={{ color: 'var(--color-text)' }}>Add your first documents</h2>
+            <p className="text-sm mb-5" style={{ color: 'var(--color-text-secondary)' }}>
+              You can skip this and add folders at any time.
+            </p>
+            {srcIds === null ? (
+              <>
+                <SourcePicker onContinue={(ids) => (ids.length ? setSrcIds(ids) : setStep(5))} />
+                <div className="flex justify-between mt-4">
+                  <Ghost onClick={() => setStep(3)}><ArrowLeft size={16} /> Back</Ghost>
+                  <Ghost onClick={() => setStep(5)}>Skip for now</Ghost>
+                </div>
+              </>
+            ) : (
+              <SourceConnectFlow selectedIds={srcIds} onComplete={() => setStep(5)} />
+            )}
+          </div>
+        )}
+
+        {step === 5 && (
+          <div className="text-center py-4">
+            <div className="w-14 h-14 rounded-full flex items-center justify-center mx-auto mb-5"
+              style={{ background: 'rgba(22,163,74,0.12)', color: '#16a34a' }}>
+              <CheckCircle2 size={30} />
+            </div>
+            <h2 className="text-2xl font-semibold mb-3" style={{ color: 'var(--color-text)' }}>Your box is ready</h2>
+            <div className="text-sm mb-8 flex flex-col gap-1" style={{ color: 'var(--color-text-secondary)' }}>
+              <span>Model: {chosen?.family ?? 'default'}{modelReady ? '' : ' (will be loaded on first use)'}</span>
+              <span>Memory: {backends.find((b) => b.id === backend)?.title ?? 'Standard'}</span>
+            </div>
+            <Primary onClick={finish} disabled={saving}>
+              {saving ? <Loader2 size={16} className="animate-spin" /> : null} Open the assistant <ArrowRight size={16} />
+            </Primary>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
