@@ -94,6 +94,9 @@ memory-colbert = [
 ]
 memory-pdf = ["pdfplumber>=0.10"]
 memory-bm25 = ["rank-bm25>=0.2.2"]
+memory-qdrant = ["qdrant-client>=1.9", "numpy>=1.24"]
+memory-lancedb = ["lancedb>=0.13", "pyarrow>=14"]
+memory-pgvector = ["psycopg[binary]>=3.1", "pgvector>=0.3", "numpy>=1.24"]
 server = [
     "fastapi>=0.110",
     "uvicorn>=0.30",

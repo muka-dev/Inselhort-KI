@@ -205,32 +205,73 @@ memory_router = APIRouter(prefix="/v1/memory", tags=["memory"])
 
 
 def _get_memory_backend(request: Request):
-    """Return the app-level memory backend, falling back to a fresh SQLiteMemory.
+    """Return the app-level memory backend, else the selected one (default SQLite).
 
-    Raises ``HTTPException(503)`` with an actionable message when the backend
-    cannot be built because the mandatory ``openjarvis_rust`` extension is not
-    installed in the serving venv. This is deliberately distinct from a benign
-    "memory not configured" case (which returns ``None``): a missing native
-    extension must fail loudly, never silently degrade (#502).
+    Raises ``HTTPException(503)`` with a customer-friendly message when the
+    selected backend cannot be built; technical detail goes to the log. This is
+    deliberately distinct from a benign "memory not configured" case (``None``).
     """
     backend = getattr(request.app.state, "memory_backend", None)
     if backend is None:
         from openjarvis.tools.storage._stubs import MemoryBackendUnavailable
+        from openjarvis.tools.storage.catalog import build_backend, load_selection
 
+        sel = load_selection()
+        cached = getattr(request.app.state, "_memory_selected", None)
+        if cached is not None and cached[0] == sel:
+            return cached[1]
         try:
-            from openjarvis.tools.storage.sqlite import SQLiteMemory
-
-            backend = SQLiteMemory()
+            backend = build_backend(sel["backend"], sel["options"])
         except MemoryBackendUnavailable as exc:
-            # The native extension is missing — surface a loud, actionable error
-            # rather than a misleading "no backend" / silent no-op.
             logger.error("%s", exc)
             raise HTTPException(status_code=503, detail=str(exc)) from exc
         except Exception:
             # Memory is genuinely unconfigured for a benign reason — preserve
             # the existing graceful "no backend" behaviour.
             return None
+        request.app.state._memory_selected = (sel, backend)
     return backend
+
+
+class MemoryBackendSelect(BaseModel):
+    backend: str
+    options: Optional[Dict[str, Any]] = None
+
+
+@memory_router.get("/backends")
+def memory_backends(check: bool = False):
+    """List selectable memory backends with install status (for the setup UI)."""
+    from openjarvis.tools.storage.catalog import list_backends
+
+    return {"backends": list_backends(check=check)}
+
+
+@memory_router.put("/backend")
+def memory_select_backend(req: MemoryBackendSelect, request: Request):
+    """Select and persist the memory backend after verifying it can be opened."""
+    from openjarvis.tools.storage._stubs import MemoryBackendUnavailable
+    from openjarvis.tools.storage.catalog import (
+        BACKENDS,
+        _clean_options,
+        build_backend,
+        save_selection,
+    )
+
+    if req.backend not in BACKENDS:
+        raise HTTPException(status_code=400, detail="Unbekannter Speichertyp.")
+    opts = _clean_options(req.backend, req.options)
+    try:
+        build_backend(req.backend, opts).count()
+    except MemoryBackendUnavailable as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.warning("memory backend select failed: %s", exc)
+        raise HTTPException(
+            status_code=503, detail="Der Speicher konnte nicht geöffnet werden."
+        ) from exc
+    save_selection(req.backend, opts)
+    request.app.state._memory_selected = None
+    return {"status": "selected", "backend": req.backend}
 
 
 @memory_router.post("/store")
@@ -306,9 +347,13 @@ async def memory_config(request: Request):
             from openjarvis.tools.storage._stubs import MemoryBackendUnavailable
 
             try:
-                from openjarvis.tools.storage.sqlite import SQLiteMemory
+                from openjarvis.tools.storage.catalog import (
+                    build_backend,
+                    load_selection,
+                )
 
-                backend = SQLiteMemory()
+                sel = load_selection()
+                backend = build_backend(sel["backend"], sel["options"])
             except MemoryBackendUnavailable as exc:
                 available = False
                 detail = str(exc)
