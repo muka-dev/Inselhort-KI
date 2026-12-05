@@ -20,7 +20,6 @@ from openjarvis.tools.storage._stubs import (
     RetrievalResult,
 )
 
-
 logger = logging.getLogger(__name__)
 
 
