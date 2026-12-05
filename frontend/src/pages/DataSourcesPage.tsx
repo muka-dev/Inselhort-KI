@@ -23,7 +23,7 @@ import {
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { SOURCE_CATALOG } from '../types/connectors';
-import { isSourceVisible, SHOW_CLOUD_SOURCES } from '../lib/brand';
+import { isSourceHidden, isSourceVisible, SHOW_CLOUD_SOURCES } from '../lib/brand';
 import type { ConnectRequest, ConnectorMeta, SyncStatus, OAuthSetupInfo } from '../types/connectors';
 import { listConnectors, connectSource, disconnectSourceUntilComplete, getConnector, getSyncStatus, triggerSync, startServerOAuth } from '../lib/connectors-api';
 
@@ -1040,7 +1040,7 @@ function DataSourcesSection() {
   })();
 
   // inselhort: Cloud-Quellen ausblenden, bereits verbundene bleiben sichtbar
-  const connected = unifiedConnectors.filter((c) => c.connected);
+  const connected = unifiedConnectors.filter((c) => c.connected && !isSourceHidden(c.connector_id));
   const notConnectedBase = unifiedConnectors.filter((c) => !c.connected && isSourceVisible(c.connector_id));
   // Always show the upload card in the not-connected list (it has no backend connector)
   const uploadEntry = { connector_id: 'upload', display_name: 'Upload / Paste', connected: false, chunks: 0, auth_type: 'local' };
