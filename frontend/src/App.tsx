@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
-import { Routes, Route, Navigate } from 'react-router';
+import { Routes, Route, Navigate, useNavigate } from 'react-router';
 import { SHOW_CLOUD_SOURCES } from './lib/brand';
 import { Layout } from './components/Layout';
 import { ChatPage } from './pages/ChatPage';
@@ -11,6 +11,8 @@ import { DataSourcesPage } from './pages/DataSourcesPage';
 import { LogsPage } from './pages/LogsPage';
 import { CommandPalette } from './components/CommandPalette';
 import { SetupScreen } from './components/SetupScreen';
+import { SetupPage } from './pages/SetupPage';
+import { fetchSetupState } from './lib/setup-api';
 import { Toaster } from './components/ui/sonner';
 import { useAppStore } from './lib/store';
 import { fetchModels, fetchServerInfo, fetchSavings, submitSavings, isTauri } from './lib/api';
@@ -97,6 +99,17 @@ export default function App() {
     load(0);
     return () => { cancelled = true; if (timer) clearTimeout(timer); };
   }, [setupDone, setModels, setModelsLoading]);
+
+  // inselhort: first run -> visual setup wizard (once, until finished)
+  const navigate = useNavigate();
+  useEffect(() => {
+    if (!setupDone) return;
+    fetchSetupState()
+      .then((st) => {
+        if (!st.completed && window.location.pathname !== '/setup') navigate('/setup', { replace: true });
+      })
+      .catch(() => {});
+  }, [setupDone, navigate]);
 
   // Fetch server info
   useEffect(() => {
@@ -208,6 +221,7 @@ export default function App() {
     <>
       <UpdateChecker />
       <Routes>
+        <Route path="setup" element={<SetupPage />} />
         <Route element={<Layout />}>
           <Route index element={<ChatPage />} />
           <Route path="dashboard" element={<DashboardPage />} />
