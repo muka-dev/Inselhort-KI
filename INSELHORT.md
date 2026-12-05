@@ -29,3 +29,13 @@ Danach im Box-Repo `OPENJARVIS_REF` auf den neuen Commit von `inselhort` setzen,
 
 - Scan-PDFs ohne Textebene werden lokal per Tesseract gelesen, sobald `tesseract` installiert ist (Debian/Ubuntu: `apt install tesseract-ocr tesseract-ocr-deu`, Windows: UB-Mannheim-Build mit Sprachpaket deu). Ohne Tesseract bleiben Scans leer. Steuerung: `INSELHORT_OCR=0` (aus), `INSELHORT_OCR_LANG` (Standard `deu`, z. B. `deu+eng`). Maximal 200 Seiten je PDF, kein Netzwerkverkehr.
 - Beim Re-Index werden Dateien, die im Ordner nicht mehr existieren, aus dem Index entfernt. Das passiert nur nach vollständigem, fehlerfreiem Durchlauf und nie, wenn der Ordner leer oder nicht erreichbar ist.
+
+## DATEV-Exporte als Drop-in
+
+Der Ordner-Connector erkennt DATEV-Exporte automatisch, ohne DATEV-Schnittstelle und nur lesend:
+
+- **DATEV-Format (EXTF/DTVF-CSV)**: Header-Zeile, Semikolon, CP1252 oder UTF-8. Buchungsstapel, Debitoren/Kreditoren, Kontenbeschriftungen u. a. werden zu lesbarem Text mit Mandant, Berater und Zeitraum (`doc_type=datev_export`).
+- **GoBD-Export** (`index.xml` mit Tabellendateien im selben Ordner): Tabellen mit variabler Länge werden gelesen, Festlängen-Tabellen nicht.
+- **PDF-Auswertungen** (BWA, Summen und Salden): wie normale PDFs, inklusive OCR.
+
+Einrichtung: Export-Ordner der Kanzlei (z. B. Freigabe `\\server\datev-export`) als Quelle „Ordner“ eintragen. Die Box liest nur und ist kein DATEV-zertifiziertes Produkt; nicht so bewerben.

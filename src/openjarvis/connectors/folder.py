@@ -28,6 +28,7 @@ from pathlib import Path
 from typing import Callable, Dict, Iterator, List, Optional
 from xml.etree import ElementTree
 
+from openjarvis.connectors import datev
 from openjarvis.connectors._stubs import BaseConnector, Document, SyncStatus
 from openjarvis.core.config import DEFAULT_CONFIG_DIR
 from openjarvis.core.registry import ConnectorRegistry
@@ -190,14 +191,27 @@ class FolderConnector(BaseConnector):
         root = Path(self._vault_path)
         candidates: List[Path] = []
         walk_errors: List[OSError] = []
+        indexes: List[Path] = []
         for cur, dirs, files in os.walk(
             root, followlinks=False, onerror=walk_errors.append
         ):
             dirs[:] = [d for d in dirs if d not in _SKIP_DIRS and not d.startswith(".")]
             for name in files:
                 p = Path(cur) / name
-                if p.suffix.lower() in self._extensions and not p.is_symlink():
+                if p.is_symlink():
+                    continue
+                if p.suffix.lower() in self._extensions:
                     candidates.append(p)
+                elif name.lower() == "index.xml":
+                    indexes.append(p)
+        # GoBD-Exporte: index.xml beschreibt die Tabellendateien im selben Ordner.
+        gobd: Dict[Path, tuple] = {}
+        for idx in indexes:
+            for tname, tpath, opts in datev.gobd_tables(idx):
+                if tpath.is_file() and not tpath.is_symlink():
+                    gobd[tpath] = (tname, opts)
+                    if tpath not in candidates:
+                        candidates.append(tpath)
         self._items_total = len(candidates)
         walked_ids = {
             f"{self.connector_id}:{p.relative_to(root).as_posix()}" for p in candidates
@@ -211,7 +225,17 @@ class FolderConnector(BaseConnector):
                 mtime = datetime.fromtimestamp(st.st_mtime, tz=timezone.utc)
                 if since is not None and mtime < since:
                     continue
-                text = _EXTRACTORS[p.suffix.lower()](p)
+                title, extra = p.stem, {}
+                doc_type = "document"
+                if p in gobd:
+                    tname, topts = gobd[p]
+                    title, text, extra = datev.parse_gobd_table(tname, p, topts)
+                    doc_type = "datev_export"
+                elif p.suffix.lower() == ".csv" and datev.is_extf(p):
+                    title, text, extra = datev.parse_extf(p)
+                    doc_type = "datev_export"
+                else:
+                    text = _EXTRACTORS[p.suffix.lower()](p)
             except Exception as exc:  # noqa: BLE001 - defekte Datei nie den Sync stoppen
                 logger.warning("Ordner-Connector: %s übersprungen (%s)", p, exc)
                 continue
@@ -222,15 +246,16 @@ class FolderConnector(BaseConnector):
             yield Document(
                 doc_id=f"{self.connector_id}:{rel}",
                 source=self.connector_id,
-                doc_type="document",
+                doc_type=doc_type,
                 content=text,
-                title=p.stem,
+                title=title,
                 timestamp=mtime,
                 url=p.as_uri() if p.is_absolute() else None,
                 metadata={
                     "path": rel,
                     "extension": p.suffix.lower(),
                     "size": st.st_size,
+                    **extra,
                 },
             )
         self._items_synced = synced
