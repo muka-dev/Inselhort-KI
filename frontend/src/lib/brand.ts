@@ -13,3 +13,11 @@ const LOCAL_SOURCES = new Set(['upload', 'obsidian', 'folder', 'imap']);
 export function isSourceVisible(connectorId: string): boolean {
   return SHOW_CLOUD_SOURCES || LOCAL_SOURCES.has(connectorId);
 }
+
+// Reine Internetquellen ohne eigene Daten: immer ausgeblendet (auch wenn "verbunden"),
+// außer mit VITE_SHOW_CLOUD_SOURCES=1.
+const INTERNET_ONLY_SOURCES = new Set(['hackernews']);
+
+export function isSourceHidden(connectorId: string): boolean {
+  return !SHOW_CLOUD_SOURCES && INTERNET_ONLY_SOURCES.has(connectorId);
+}
