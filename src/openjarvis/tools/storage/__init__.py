@@ -21,6 +21,9 @@ _OPTIONAL_STORAGE_BACKENDS = (
     "colbert_backend",
     "hybrid",
     "dense",
+    "qdrant_backend",
+    "lancedb_backend",
+    "pgvector_backend",
 )
 
 for _backend in _OPTIONAL_STORAGE_BACKENDS:
