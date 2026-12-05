@@ -754,3 +754,12 @@
   background: var(--color-accent);
   text-decoration: none;
 }
+
+/* inselhort: Logo-Variante je Theme */
+.brand-logo-dark { display: none; }
+.dark .brand-logo-light { display: none; }
+.dark .brand-logo-dark { display: inline; }
+@media (prefers-color-scheme: dark) {
+  :root:not(.light) .brand-logo-light { display: none; }
+  :root:not(.light) .brand-logo-dark { display: inline; }
+}

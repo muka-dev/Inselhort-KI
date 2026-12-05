@@ -11,6 +11,7 @@ import {
   Users,
   CheckCircle2,
 } from 'lucide-react';
+import { isSourceVisible } from '../../lib/brand';
 import { SOURCE_CATALOG, type ConnectorMeta, type SourceCard } from '../../types/connectors';
 
 // ---------------------------------------------------------------------------
@@ -144,12 +145,12 @@ export function SourcePicker({ onContinue }: { onContinue: (selectedIds: string[
 
       {/* Cards by category */}
       <div className="flex-1 overflow-y-auto">
-        {CATEGORIES.map(({ key, label }) => (
+        {CATEGORIES.filter(({ key }) => SOURCE_CATALOG.some((s) => s.category === key && isSourceVisible(s.connector_id))).map(({ key, label }) => (
           <CategorySection
             key={key}
             category={key}
             label={label}
-            cards={SOURCE_CATALOG.filter((s) => s.category === key)}
+            cards={SOURCE_CATALOG.filter((s) => s.category === key && isSourceVisible(s.connector_id))}
             selected={selected}
             onToggle={toggle}
           />
