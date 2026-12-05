@@ -15,11 +15,13 @@ Sicherheit:
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import shutil
 import subprocess
 import tempfile
+import uuid
 import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
@@ -27,6 +29,7 @@ from typing import Callable, Dict, Iterator, List, Optional
 from xml.etree import ElementTree
 
 from openjarvis.connectors._stubs import BaseConnector, Document, SyncStatus
+from openjarvis.core.config import DEFAULT_CONFIG_DIR
 from openjarvis.core.registry import ConnectorRegistry
 from openjarvis.tools._stubs import ToolSpec
 
@@ -128,6 +131,7 @@ class FolderConnector(BaseConnector):
     connector_id = "folder"
     display_name = "Ordner / Netzlaufwerk"
     auth_type = "filesystem"
+    count_unit = "docs"  # Kachel zeigt Dateien statt Chunks
 
     def __init__(
         self,
@@ -153,12 +157,17 @@ class FolderConnector(BaseConnector):
         roots = allowed_roots()
         return not roots or any(_is_under(Path(self._vault_path), r) for r in roots)
 
-    def is_connected(self) -> bool:
+    strict = False  # True: nicht erreichbarer Pfad ist ein Sync-Fehler
+
+    def _path_ok(self) -> bool:
         return (
             bool(self._vault_path)
             and Path(self._vault_path).is_dir()
             and self._path_allowed()
         )
+
+    def is_connected(self) -> bool:
+        return self._path_ok()
 
     def disconnect(self) -> None:
         self._vault_path = ""
@@ -171,7 +180,12 @@ class FolderConnector(BaseConnector):
         cursor: Optional[str] = None,  # noqa: ARG002
     ) -> Iterator[Document]:
         self._last_doc_ids = None
-        if not self.is_connected():
+        if not self._path_ok():
+            if self.strict:
+                raise OSError(
+                    "Ordner nicht erreichbar oder nicht freigegeben: "
+                    f"{self._vault_path}"
+                )
             return
         root = Path(self._vault_path)
         candidates: List[Path] = []
@@ -185,7 +199,9 @@ class FolderConnector(BaseConnector):
                 if p.suffix.lower() in self._extensions and not p.is_symlink():
                     candidates.append(p)
         self._items_total = len(candidates)
-        walked_ids = {f"folder:{p.relative_to(root).as_posix()}" for p in candidates}
+        walked_ids = {
+            f"{self.connector_id}:{p.relative_to(root).as_posix()}" for p in candidates
+        }
         synced = 0
         for p in candidates:
             try:
@@ -204,8 +220,8 @@ class FolderConnector(BaseConnector):
             rel = p.relative_to(root).as_posix()
             synced += 1
             yield Document(
-                doc_id=f"folder:{rel}",
-                source="folder",
+                doc_id=f"{self.connector_id}:{rel}",
+                source=self.connector_id,
                 doc_type="document",
                 content=text,
                 title=p.stem,
@@ -231,3 +247,92 @@ class FolderConnector(BaseConnector):
 
     def mcp_tools(self) -> List[ToolSpec]:
         return []
+
+
+# ---------------------------------------------------------------------------
+# Gespeicherte Ordner: je Verzeichnis eine eigene Quelle ("folder-<id>")
+# ---------------------------------------------------------------------------
+
+FOLDERS_FILE = DEFAULT_CONFIG_DIR / "folders.json"
+SAVED_PREFIX = "folder-"
+
+
+def _norm(path: str) -> str:
+    return os.path.normcase(os.path.normpath(path.strip()))
+
+
+def load_folders() -> List[Dict[str, str]]:
+    try:
+        data = json.loads(FOLDERS_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    return [f for f in data if isinstance(f, dict) and f.get("id") and f.get("path")]
+
+
+def _save_folders(folders: List[Dict[str, str]]) -> None:
+    FOLDERS_FILE.parent.mkdir(parents=True, exist_ok=True)
+    tmp = FOLDERS_FILE.with_suffix(".tmp")
+    tmp.write_text(json.dumps(folders, indent=2, ensure_ascii=False), encoding="utf-8")
+    os.replace(tmp, FOLDERS_FILE)
+
+
+def _make_class(entry: Dict[str, str]) -> type:
+    fid, path = entry["id"], entry["path"]
+
+    def __init__(self) -> None:  # noqa: N807
+        FolderConnector.__init__(self, vault_path=path)
+
+    def is_connected(self) -> bool:
+        # Gespeicherte Ordner bleiben als Kachel sichtbar, auch wenn das
+        # Netzlaufwerk gerade offline ist (Sync meldet dann einen Fehler).
+        return bool(self._vault_path)
+
+    def disconnect(self) -> None:
+        remove_folder(fid)
+        ConnectorRegistry._entries().pop(f"{SAVED_PREFIX}{fid}", None)
+        FolderConnector.disconnect(self)
+
+    return type(
+        f"SavedFolder_{fid}",
+        (FolderConnector,),
+        {
+            "connector_id": f"{SAVED_PREFIX}{fid}",
+            "display_name": path,
+            "folder_path": path,
+            "strict": True,
+            "__init__": __init__,
+            "is_connected": is_connected,
+            "disconnect": disconnect,
+        },
+    )
+
+
+def register_saved_folders() -> None:
+    """Gespeicherte Ordner als eigene Connector-Klassen registrieren (idempotent)."""
+    for entry in load_folders():
+        cid = f"{SAVED_PREFIX}{entry['id']}"
+        if not ConnectorRegistry.contains(cid):
+            ConnectorRegistry.register_value(cid, _make_class(entry))
+
+
+def add_folder(path: str) -> str:
+    """Ordner speichern und registrieren; liefert die Connector-ID.
+
+    Ein bereits gespeicherter Pfad ergibt die vorhandene ID.
+    """
+    probe = FolderConnector(path)
+    if not probe.is_connected():
+        raise ValueError(f"Pfad nicht erreichbar oder nicht freigegeben: {path}")
+    folders = load_folders()
+    for f in folders:
+        if _norm(f["path"]) == _norm(path):
+            register_saved_folders()
+            return f"{SAVED_PREFIX}{f['id']}"
+    entry = {"id": uuid.uuid4().hex[:8], "path": path.strip()}
+    _save_folders(folders + [entry])
+    register_saved_folders()
+    return f"{SAVED_PREFIX}{entry['id']}"
+
+
+def remove_folder(fid: str) -> None:
+    _save_folders([f for f in load_folders() if f["id"] != fid])

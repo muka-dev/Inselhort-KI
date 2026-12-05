@@ -534,7 +534,9 @@ const IconFor = ({ id, size = 18 }: { id: string; size?: number }) => {
 // connected card shows the same name, unit label, and troubleshooting tips
 // regardless of which underlying flow the user picked.
 function metaFor(connectorId: string) {
-  const id = connectorId === 'gmail' ? 'gmail_imap' : connectorId;
+  const id = connectorId === 'gmail'
+    ? 'gmail_imap'
+    : connectorId.startsWith('folder-') ? 'folder' : connectorId;
   return SOURCE_CATALOG.find((s) => s.connector_id === id);
 }
 
@@ -959,6 +961,17 @@ function DataSourcesSection() {
     try {
       const resp = req === null ? null : await connectSource(id, req);
 
+      // Ordner: jeder Pfad wird gespeichert und bekommt eine eigene Kachel
+      // ("folder-<id>"); die Karte "folder" bleibt zum Hinzufügen stehen.
+      if (id === 'folder') {
+        setConnectStage('Ordner gespeichert, Index wird aufgebaut...');
+        await new Promise((r) => setTimeout(r, 800));
+        setExpandedId(null);
+        await loadConnectors();
+        loadSyncStatuses();
+        return;
+      }
+
       // OAuth connectors (Google Drive/Calendar/Contacts/Gmail/Tasks): pasting
       // a Client ID / Secret only registers the app credentials. The backend
       // returns `oauth_required` with the path to the in-process consent flow,
@@ -1105,7 +1118,7 @@ function DataSourcesSection() {
                 }}>
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div className="font-semibold" style={{ fontSize: 14, fontWeight: 600, color: 'var(--color-text)' }}>
-                      {meta?.display_name ?? c.display_name}
+                      {c.connector_id.startsWith('folder-') ? c.display_name : (meta?.display_name ?? c.display_name)}
                     </div>
                     <SyncStatusDisplay
                       chunks={c.chunks}
@@ -1138,7 +1151,8 @@ function DataSourcesSection() {
                   >
                     {disconnectingId === c.connector_id
                       ? sync?.state === 'stopping' ? 'Cleaning up…' : 'Disconnecting…'
-                      : sync?.state === 'stopping' ? 'Finish disconnect' : 'Disconnect'}
+                      : sync?.state === 'stopping' ? 'Finish disconnect'
+                      : c.connector_id.startsWith('folder-') ? 'Entfernen' : 'Disconnect'}
                   </button>
                 </div>
               </div>

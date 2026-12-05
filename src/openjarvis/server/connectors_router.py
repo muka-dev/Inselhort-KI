@@ -81,6 +81,15 @@ def _ensure_connectors_registered() -> None:
                     pass
 
 
+    # inselhort: gespeicherte Ordner (je Verzeichnis eine Quelle) registrieren.
+    try:
+        from openjarvis.connectors.folder import register_saved_folders
+
+        register_saved_folders()
+    except Exception:  # noqa: BLE001
+        logger.exception("Gespeicherte Ordner konnten nicht registriert werden")
+
+
 # ---------------------------------------------------------------------------
 # Pydantic request model — defined at module level so FastAPI can resolve
 # the type annotation correctly when injecting request bodies.
@@ -150,8 +159,13 @@ def create_connectors_router():
             sources = _knowledge_sources(connector_id, instance)
             placeholders = ", ".join("?" for _ in sources)
             with KnowledgeStore() as store:
+                counted = (
+                    "COUNT(DISTINCT doc_id)"
+                    if getattr(instance, "count_unit", "") == "docs"
+                    else "COUNT(*)"
+                )
                 rows = store._conn.execute(
-                    f"SELECT COUNT(*) FROM knowledge_chunks "
+                    f"SELECT {counted} FROM knowledge_chunks "
                     f"WHERE source IN ({placeholders})",
                     sources,
                 ).fetchone()
@@ -518,6 +532,24 @@ def create_connectors_router():
         _reject_pending_disconnect(connector_id)
         instance = _get_or_create(connector_id)
 
+        if connector_id == "folder":
+            # Jeder Ordner wird dauerhaft gespeichert und bekommt eine eigene
+            # Quelle/Kachel ("folder-<id>"); die Karte "folder" bleibt zum Hinzufügen.
+            from openjarvis.connectors.folder import add_folder
+
+            try:
+                new_id = add_folder(req.path or "")
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc))
+            new_instance = _get_or_create(new_id)
+            return {
+                "connector_id": new_id,
+                "connected": False,
+                "status": "folder_added",
+                "folder_id": new_id,
+                "sync_status": _start_sync(new_id, new_instance),
+            }
+
         try:
             auth_type = getattr(instance, "auth_type", "unknown")
 
@@ -731,6 +763,8 @@ def create_connectors_router():
             _sync_cancel_events.pop(connector_id, None)
             _sync_threads.pop(connector_id, None)
             _sync_state.pop(connector_id, None)
+        if connector_id.startswith("folder-"):
+            _instances.pop(connector_id, None)
 
         return {
             "connector_id": connector_id,

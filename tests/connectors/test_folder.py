@@ -143,3 +143,48 @@ def test_ocr_used_for_scanned_pdf(tmp_path: Path, monkeypatch):
     assert folder._read_pdf(f).count("Gescannter Text Seite") == 2
     monkeypatch.setattr(folder, "_ocr_available", lambda: False)
     assert folder._read_pdf(f).strip() == ""
+
+
+def test_saved_folders_persist_and_are_separate(tmp_path: Path, monkeypatch):
+    from openjarvis.connectors import folder as fm
+
+    monkeypatch.setattr(fm, "FOLDERS_FILE", tmp_path / "folders.json")
+    a = tmp_path / "a"
+    b = tmp_path / "b"
+    a.mkdir()
+    b.mkdir()
+    (a / "x.txt").write_text("eins")
+    (b / "x.txt").write_text("zwei")
+    ida = fm.add_folder(str(a))
+    idb = fm.add_folder(str(b))
+    assert ida != idb and fm.add_folder(str(a)) == ida  # kein Duplikat
+
+    # Neustart simulieren: Registry leer, Datei bleibt
+    for cid in (ida, idb):
+        ConnectorRegistry._entries().pop(cid)
+    fm.register_saved_folders()
+    ca = ConnectorRegistry.get(ida)()
+    assert ca.display_name == str(a) and ca.is_connected()
+    docs = list(ca.sync()) + list(ConnectorRegistry.get(idb)().sync())
+    assert len({d.doc_id for d in docs}) == 2  # gleiche Dateinamen kollidieren nicht
+    assert {d.source for d in docs} == {ida, idb}
+
+    ca.disconnect()
+    assert [f["path"] for f in fm.load_folders()] == [str(b)]
+    assert not ConnectorRegistry.contains(ida)
+
+
+def test_saved_folder_unreachable_is_sync_error(tmp_path: Path, monkeypatch):
+    from openjarvis.connectors import folder as fm
+
+    monkeypatch.setattr(fm, "FOLDERS_FILE", tmp_path / "folders.json")
+    d = tmp_path / "gone"
+    d.mkdir()
+    cid = fm.add_folder(str(d))
+    d.rmdir()
+    conn = ConnectorRegistry.get(cid)()
+    assert conn.is_connected()  # Kachel bleibt sichtbar
+    import pytest
+
+    with pytest.raises(OSError):
+        list(conn.sync())
