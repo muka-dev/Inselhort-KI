@@ -1,6 +1,6 @@
 // inselhort: zentrale Marken-Konfiguration. Anzeigename per VITE_BRAND_NAME überschreibbar.
 export const BRAND_NAME: string =
-  (import.meta.env.VITE_BRAND_NAME as string | undefined) || 'Inselhort';
+  (import.meta.env.VITE_BRAND_NAME as string | undefined) || 'InselHort';
 
 // Cloud-/Fremdanbieter-Datenquellen sind standardmäßig ausgeblendet (offline-first).
 // Mit VITE_SHOW_CLOUD_SOURCES=1 wieder sichtbar.

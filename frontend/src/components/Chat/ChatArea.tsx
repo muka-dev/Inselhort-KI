@@ -4,6 +4,7 @@ import { MessageBubble } from './MessageBubble';
 import { InputArea } from './InputArea';
 import { StreamingDots } from './StreamingDots';
 import { useAppStore } from '../../lib/store';
+import { SHOW_CLOUD_SOURCES } from '../../lib/brand';
 import { shouldAutoplayFinishedReply, useTtsStore } from '../../lib/tts';
 import { stripThinkTags } from '../../lib/message-text';
 import { Sparkles, PanelRightOpen, PanelRightClose, Database, MessageSquare, X } from 'lucide-react';
@@ -157,7 +158,7 @@ export function ChatArea() {
         >
           <Database size={16} style={{ color: 'var(--color-accent)', flexShrink: 0 }} />
           <span style={{ color: 'var(--color-text-secondary)', flex: 1 }}>
-            Connect your data sources (Gmail, iMessage, Slack, etc.) to get personalized answers.
+            Connect your local files and internal data to get personalized answers.
           </span>
           <button
             onClick={() => navigate('/data-sources')}
@@ -211,7 +212,7 @@ export function ChatArea() {
                 <Database size={14} style={{ color: 'var(--color-accent)' }} />
                 Connect Data Sources
               </button>
-              <button
+              {SHOW_CLOUD_SOURCES && <button
                 onClick={() => { navigate('/data-sources'); setTimeout(() => window.dispatchEvent(new CustomEvent('switch-tab', { detail: 'messaging' })), 100); }}
                 className="flex items-center gap-2 px-4 py-2.5 rounded-lg text-xs cursor-pointer transition-colors"
                 style={{
@@ -224,7 +225,7 @@ export function ChatArea() {
               >
                 <MessageSquare size={14} style={{ color: 'var(--color-accent)' }} />
                 Set Up Messaging Channels
-              </button>
+              </button>}
             </div>
           </div>
         ) : (
