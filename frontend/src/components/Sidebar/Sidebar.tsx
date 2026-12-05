@@ -19,6 +19,7 @@ import {
   Database,
 } from 'lucide-react';
 import { ConversationList } from './ConversationList';
+import { BrandLogo } from '../BrandLogo';
 import { useAppStore } from '../../lib/store';
 
 export function Sidebar() {
@@ -102,6 +103,7 @@ export function Sidebar() {
             >
               <PanelLeftClose size={18} />
             </button>
+            <BrandLogo height={22} className="flex-1 justify-center min-w-0" />
             <div className="flex items-center gap-1">
               <button
                 onClick={() => updateSettings({ theme: nextTheme })}

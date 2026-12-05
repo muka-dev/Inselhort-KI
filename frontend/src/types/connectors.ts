@@ -143,7 +143,7 @@ export const SOURCE_CATALOG: ConnectorMeta[] = [
     category: 'communication',
     icon: 'Mail',
     color: 'text-amber-400',
-    description: 'Any IMAP mailbox',
+    description: 'Mailbox on your own mail server (IMAP)',
     unitLabel: 'emails',
     steps: [
       {
