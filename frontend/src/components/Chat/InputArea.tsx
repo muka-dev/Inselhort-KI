@@ -250,8 +250,8 @@ export function InputArea() {
       level: 'info',
       category: 'chat',
       message: deepResearch
-        ? `Research: "${content.slice(0, 80)}${content.length > 80 ? '...' : ''}"`
-        : `Request: "${content.slice(0, 80)}${content.length > 80 ? '...' : ''}" → ${selectedModel}`,
+        ? t('chat.log.research', { query: `${content.slice(0, 80)}${content.length > 80 ? '...' : ''}` })
+        : t('chat.log.request', { query: `${content.slice(0, 80)}${content.length > 80 ? '...' : ''}`, model: selectedModel }),
     });
 
     try {
@@ -285,7 +285,9 @@ export function InputArea() {
               timestamp: Date.now(),
               level: 'info',
               category: 'tool',
-              message: `Search: "${trace.query}"${trace.person ? ` (person: ${trace.person})` : ''}`,
+              message: trace.person
+                ? t('chat.log.searchPerson', { query: trace.query, person: trace.person })
+                : t('chat.log.search', { query: trace.query }),
             });
           } else if (ev.type === 'search_result') {
             const pending = [...researchTraces].reverse().find((t) => t.status === 'pending');
@@ -351,7 +353,7 @@ export function InputArea() {
               timestamp: Date.now(),
               level: 'error',
               category: 'chat',
-              message: `Deep Research error: ${msg}`,
+              message: t('chat.log.deepResearchError', { error: msg }),
             });
             toast.error(msg, { duration: 8000 });
           } else if (ev.type === 'done') {
@@ -392,7 +394,7 @@ export function InputArea() {
           setStreamState({ phase: t('chat.input.phaseGenerating') });
           useAppStore.getState().addLogEntry({
             timestamp: Date.now(), level: 'info', category: 'chat',
-            message: `Generating with ${selectedModel}...`,
+            message: t('chat.log.generating', { model: selectedModel }),
           });
         } else if (eventName === 'tool_call_start') {
           try {
@@ -411,7 +413,7 @@ export function InputArea() {
             updateLastAssistant(convId, accumulatedContent, [...toolCalls]);
             useAppStore.getState().addLogEntry({
               timestamp: Date.now(), level: 'info', category: 'tool',
-              message: `Calling ${data.tool}(${serializeToolCallArguments(data.arguments)})`,
+              message: t('chat.log.toolCall', { tool: data.tool, args: serializeToolCallArguments(data.arguments) }),
             });
           } catch {}
         } else if (eventName === 'tool_call_end') {
@@ -469,7 +471,7 @@ export function InputArea() {
           accumulatedContent || t('chat.input.errorPrefix', { msg: errMsg });
         useAppStore.getState().addLogEntry({
           timestamp: Date.now(), level: 'error', category: 'chat',
-          message: `Stream error: ${errMsg}`,
+          message: t('chat.log.streamError', { error: errMsg }),
         });
       }
       // If we tore out mid-research, make sure the live System panel
@@ -520,7 +522,7 @@ export function InputArea() {
       resetStream();
       useAppStore.getState().addLogEntry({
         timestamp: Date.now(), level: 'info', category: 'chat',
-        message: `Response: ${accumulatedContent.length} chars`,
+        message: t('chat.log.response', { count: accumulatedContent.length }),
       });
       abortRef.current = null;
 

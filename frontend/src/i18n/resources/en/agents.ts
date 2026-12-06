@@ -302,4 +302,6 @@ export default {
   'agents.list.emptyTitle': 'No agents yet',
   'agents.list.emptyText': 'Create your first agent to get started with autonomous task management.',
   'agents.list.launchFirst': 'Launch your first agent',
+  'agents.log.failed': 'Agent "{name}" failed: {error}',
+  'agents.log.unknownError': 'Unknown error',
 } as const;

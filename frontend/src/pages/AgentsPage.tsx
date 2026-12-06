@@ -3535,7 +3535,7 @@ export function AgentsPage() {
           });
           useAppStore.getState().addLogEntry({
             timestamp: Date.now(), level: 'error', category: 'model',
-            message: `Agent "${agent.name}" failed: ${agent.summary_memory || 'Unknown error'}`,
+            message: t('agents.log.failed', { name: agent.name, error: agent.summary_memory || t('agents.log.unknownError') }),
           });
         }
       } catch {}

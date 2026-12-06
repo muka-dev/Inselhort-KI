@@ -302,4 +302,6 @@ export default {
   'agents.list.emptyTitle': 'Noch keine Agents',
   'agents.list.emptyText': 'Erstellen Sie Ihren ersten Agent, um mit der autonomen Aufgabenverwaltung zu beginnen.',
   'agents.list.launchFirst': 'Ersten Agent starten',
+  'agents.log.failed': 'Agent "{name}" fehlgeschlagen: {error}',
+  'agents.log.unknownError': 'Unbekannter Fehler',
 } as const;

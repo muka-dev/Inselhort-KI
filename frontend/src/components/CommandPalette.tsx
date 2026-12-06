@@ -168,12 +168,12 @@ export function CommandPalette() {
     if (modelId !== previousModel) {
       const { setModelLoading, addLogEntry } = useAppStore.getState();
       setModelLoading(true);
-      addLogEntry({ timestamp: Date.now(), level: 'info', category: 'model', message: `Switching to ${modelId}...` });
+      addLogEntry({ timestamp: Date.now(), level: 'info', category: 'model', message: t('chat.log.switching', { model: modelId }) });
       try {
         await preloadModel(modelId, owner);
-        addLogEntry({ timestamp: Date.now(), level: 'info', category: 'model', message: `${modelId} loaded` });
+        addLogEntry({ timestamp: Date.now(), level: 'info', category: 'model', message: t('chat.log.loaded', { model: modelId }) });
       } catch (e: any) {
-        addLogEntry({ timestamp: Date.now(), level: 'error', category: 'model', message: `Failed to load ${modelId}: ${e.message}` });
+        addLogEntry({ timestamp: Date.now(), level: 'error', category: 'model', message: t('chat.log.loadFailed', { model: modelId, error: e.message }) });
       } finally {
         setModelLoading(false);
       }
@@ -195,7 +195,7 @@ export function CommandPalette() {
       setPullSuccess(modelId);
       useAppStore.getState().addLogEntry({
         timestamp: Date.now(), level: 'info', category: 'model',
-        message: `Downloaded ${modelId}`,
+        message: t('chat.log.downloaded', { model: modelId }),
       });
       await refreshModels();
       setSelectedModel(modelId);
@@ -203,7 +203,7 @@ export function CommandPalette() {
       setPullError(e.message || t('chat.palette.downloadFailed'));
       useAppStore.getState().addLogEntry({
         timestamp: Date.now(), level: 'error', category: 'model',
-        message: `Download failed for ${modelId}: ${e.message}`,
+        message: t('chat.log.downloadFailed', { model: modelId, error: e.message }),
       });
     } finally {
       setPulling(null);
@@ -216,7 +216,7 @@ export function CommandPalette() {
       await deleteModel(modelId);
       useAppStore.getState().addLogEntry({
         timestamp: Date.now(), level: 'info', category: 'model',
-        message: `Deleted ${modelId}`,
+        message: t('chat.log.deleted', { model: modelId }),
       });
       await refreshModels();
       if (selectedModel === modelId) {
@@ -246,7 +246,7 @@ export function CommandPalette() {
       await refreshCloudKeyStatus();
       useAppStore.getState().addLogEntry({
         timestamp: Date.now(), level: 'info', category: 'model',
-        message: `${provider.name} API key ${keyValue ? 'saved' : 'removed'}. Refreshing model list...`,
+        message: t(keyValue ? 'chat.log.apiKeySaved' : 'chat.log.apiKeyRemoved', { provider: provider.name }),
       });
       await refreshModels();
     } catch (e: any) {
