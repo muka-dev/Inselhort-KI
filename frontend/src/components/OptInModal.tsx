@@ -3,12 +3,14 @@ import { Trophy, X } from 'lucide-react';
 import { useAppStore } from '../lib/store';
 import { isProfane } from '../lib/profanity';
 import { fetchAnalyticsIdentity, saveAnalyticsPreference } from '../lib/analytics';
+import { useT } from '../i18n';
 
 interface OptInModalProps {
   onClose: () => void;
 }
 
 export function OptInModal({ onClose }: OptInModalProps) {
+  const t = useT();
   const setOptIn = useAppStore((s) => s.setOptIn);
   const optInDisplayName = useAppStore((s) => s.optInDisplayName);
   const optInEmail = useAppStore((s) => s.optInEmail);
@@ -28,7 +30,7 @@ export function OptInModal({ onClose }: OptInModalProps) {
     fetchAnalyticsIdentity()
       .then((identity) => { if (active) setAnalyticsEnabled(identity.enabled); })
       .catch(() => {
-        if (active) setError('Could not load analytics. You can retry saving your choice.');
+        if (active) setError(t('chat.optin.loadFailed'));
       })
       .finally(() => { if (active) setAnalyticsLoading(false); });
     return () => { active = false; };
@@ -39,15 +41,15 @@ export function OptInModal({ onClose }: OptInModalProps) {
     const trimmed = name.trim();
     const trimmedEmail = email.trim();
     if (trimmed.length < 2 || trimmed.length > 30) {
-      setError('Please enter a display name with 2–30 characters.');
+      setError(t('chat.optin.nameLength'));
       return;
     }
     if (isProfane(trimmed)) {
-      setError('Please choose a different name.');
+      setError(t('chat.optin.nameProfane'));
       return;
     }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
-      setError('Please enter a valid email address.');
+      setError(t('chat.optin.emailInvalid'));
       return;
     }
     setError('');
@@ -57,9 +59,9 @@ export function OptInModal({ onClose }: OptInModalProps) {
       setAnalyticsEnabled(enableAnalytics);
       setOptIn(true, trimmed, trimmedEmail);
       setJoined(true);
-      setStatus(enableAnalytics ? 'Usage analytics enabled.' : 'Usage analytics are off.');
+      setStatus(enableAnalytics ? t('chat.optin.analyticsOnStatus') : t('chat.optin.analyticsOffStatus'));
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not save your sharing choice.');
+      setError(cause instanceof Error ? cause.message : t('chat.optin.saveSharingFailed'));
     } finally {
       setSaving(false);
     }
@@ -72,10 +74,10 @@ export function OptInModal({ onClose }: OptInModalProps) {
     try {
       await saveAnalyticsPreference(enabled);
       setAnalyticsEnabled(enabled);
-      setStatus(enabled ? 'Usage analytics enabled.' : 'Usage analytics are off.');
+      setStatus(enabled ? t('chat.optin.analyticsOnStatus') : t('chat.optin.analyticsOffStatus'));
       if (close) onClose();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not save your analytics choice.');
+      setError(cause instanceof Error ? cause.message : t('chat.optin.saveAnalyticsFailed'));
     } finally {
       setSaving(false);
     }
@@ -130,7 +132,7 @@ export function OptInModal({ onClose }: OptInModalProps) {
       >
         <button
           type="button"
-          aria-label="Close sharing choices"
+          aria-label={t('chat.optin.closeAria')}
           onClick={onClose}
           disabled={saving}
           className="absolute right-3 top-3 p-1.5 rounded-lg cursor-pointer"
@@ -143,11 +145,11 @@ export function OptInModal({ onClose }: OptInModalProps) {
             style={{ background: 'var(--color-accent-subtle)', color: 'var(--color-accent)' }}
           ><Trophy size={20} /></div>
           <h2 id="sharing-modal-title" className="text-xl font-semibold" style={{ color: 'var(--color-text)' }}>
-            Win a Mac mini
+            {t('chat.optin.title')}
           </h2>
         </div>
         <p className="text-sm leading-relaxed mb-3" style={{ color: 'var(--color-text-secondary)' }}>
-          Share your savings on the leaderboard for a chance to win a Mac mini.
+          {t('chat.optin.intro')}
         </p>
 
         {error && <p role="alert" className="text-xs mb-3" style={{ color: 'var(--color-error)' }}>{error}</p>}
@@ -161,7 +163,7 @@ export function OptInModal({ onClose }: OptInModalProps) {
           >
             <div>
               <label htmlFor="sharing-display-name" className="block text-xs mb-1.5" style={{ color: 'var(--color-text-secondary)' }}>
-                Display name (public)
+                {t('chat.optin.nameLabel')}
               </label>
               <input
                 id="sharing-display-name"
@@ -170,7 +172,7 @@ export function OptInModal({ onClose }: OptInModalProps) {
                 disabled={saving}
                 maxLength={30}
                 onChange={(event) => { setName(event.target.value); setError(''); }}
-                placeholder="Your leaderboard name"
+                placeholder={t('chat.optin.namePlaceholder')}
                 className="w-full rounded-lg px-3 py-2 text-base sm:text-sm"
                 style={inputStyle}
                 autoFocus
@@ -178,7 +180,7 @@ export function OptInModal({ onClose }: OptInModalProps) {
             </div>
             <div>
               <label htmlFor="sharing-contact-email" className="block text-xs mb-1.5" style={{ color: 'var(--color-text-secondary)' }}>
-                Email (not displayed)
+                {t('chat.optin.emailLabel')}
               </label>
               <input
                 id="sharing-contact-email"
@@ -186,7 +188,7 @@ export function OptInModal({ onClose }: OptInModalProps) {
                 value={email}
                 disabled={saving}
                 onChange={(event) => { setEmail(event.target.value); setError(''); }}
-                placeholder="you@example.com"
+                placeholder={t('chat.optin.emailPlaceholder')}
                 className="w-full rounded-lg px-3 py-2 text-base sm:text-sm"
                 style={inputStyle}
               />
@@ -196,25 +198,23 @@ export function OptInModal({ onClose }: OptInModalProps) {
 
         <div className="text-xs leading-relaxed mb-3" style={{ color: 'var(--color-text-secondary)' }}>
           <p className="mb-1">
-            Optional analytics sends usage counts, timings, errors, environment metadata,
-            and a random ID to PostHog.
+            {t('chat.optin.analyticsInfo')}
           </p>
           <p>
-            Leaderboard entries send your name, email, and savings to Supabase.
-            Your name and savings are public; email is not displayed.
+            {t('chat.optin.leaderboardInfo')}
           </p>
           <a
             href="https://open-jarvis.github.io/OpenJarvis/telemetry/"
             target="_blank"
             rel="noreferrer"
             className="inline-block underline mt-1"
-          >Privacy details</a>
+          >{t('chat.optin.privacy')}</a>
         </div>
 
         {joined ? (
           <div className="space-y-2">
             <p className="text-sm mb-3" style={{ color: 'var(--color-text)' }}>
-              Leaderboard sharing enabled · Analytics {analyticsEnabled ? 'on' : 'off'}
+              {t('chat.optin.sharingEnabled', { state: analyticsEnabled ? t('chat.optin.on') : t('chat.optin.off') })}
             </p>
             <button
               type="button"
@@ -222,16 +222,16 @@ export function OptInModal({ onClose }: OptInModalProps) {
               disabled={busy}
               className={buttonClass + ' w-full'}
               style={primaryStyle}
-            >{saving ? 'Saving…' : analyticsEnabled ? 'Disable analytics' : 'Enable analytics'}</button>
+            >{saving ? t('chat.optin.saving') : analyticsEnabled ? t('chat.optin.disableAnalytics') : t('chat.optin.enableAnalytics')}</button>
             <div className="grid grid-cols-2 gap-2">
-              <button type="button" onClick={onClose} disabled={saving} className={buttonClass} style={{ color: 'var(--color-text)' }}>Done</button>
+              <button type="button" onClick={onClose} disabled={saving} className={buttonClass} style={{ color: 'var(--color-text)' }}>{t('chat.optin.done')}</button>
               <button
                 type="button"
                 onClick={() => { setOptIn(false, '', ''); setJoined(false); onClose(); }}
                 disabled={saving}
                 className={buttonClass}
                 style={{ color: 'var(--color-text-secondary)' }}
-              >Stop leaderboard updates</button>
+              >{t('chat.optin.stop')}</button>
             </div>
           </div>
         ) : (
@@ -242,13 +242,13 @@ export function OptInModal({ onClose }: OptInModalProps) {
               disabled={busy}
               className={buttonClass + ' w-full'}
               style={primaryStyle}
-            >{saving ? 'Saving…' : 'Enable analytics & enter giveaway'}</button>
+            >{saving ? t('chat.optin.saving') : t('chat.optin.enableAndEnter')}</button>
             <div className="grid grid-cols-2 gap-2">
               <button type="submit" form="sharing-entry-form" disabled={busy} className={buttonClass} style={{ color: 'var(--color-text)' }}>
-                Enter giveaway only
+                {t('chat.optin.enterOnly')}
               </button>
               <button type="button" onClick={() => void handleAnalytics(true, true)} disabled={busy} className={buttonClass} style={{ color: 'var(--color-text)' }}>
-                Enable analytics only
+                {t('chat.optin.analyticsOnly')}
               </button>
             </div>
             <button
@@ -257,7 +257,7 @@ export function OptInModal({ onClose }: OptInModalProps) {
               disabled={busy}
               className={buttonClass + ' w-full border'}
               style={{ color: 'var(--color-text)', borderColor: 'var(--color-border)' }}
-            >Continue without sharing</button>
+            >{t('chat.optin.continueWithout')}</button>
           </div>
         )}
       </div>

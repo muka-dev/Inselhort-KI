@@ -11,6 +11,8 @@ import {
   Users,
   CheckCircle2,
 } from 'lucide-react';
+import { isSourceVisible } from '../../lib/brand';
+import { useT } from '../../i18n';
 import { SOURCE_CATALOG, type ConnectorMeta, type SourceCard } from '../../types/connectors';
 
 // ---------------------------------------------------------------------------
@@ -109,13 +111,13 @@ function CategorySection({
 // SourcePicker
 // ---------------------------------------------------------------------------
 
-const CATEGORIES: { key: 'communication' | 'documents' | 'pim'; label: string }[] = [
-  { key: 'communication', label: 'Communication' },
-  { key: 'documents', label: 'Documents' },
-  { key: 'pim', label: 'Personal Info' },
-];
-
 export function SourcePicker({ onContinue }: { onContinue: (selectedIds: string[]) => void }) {
+  const t = useT();
+  const CATEGORIES: { key: 'communication' | 'documents' | 'pim'; label: string }[] = [
+    { key: 'communication', label: t('datasources.picker.category.communication') },
+    { key: 'documents', label: t('datasources.picker.category.documents') },
+    { key: 'pim', label: t('datasources.picker.category.pim') },
+  ];
   const [selected, setSelected] = useState<Set<string>>(new Set());
 
   const toggle = (id: string) => {
@@ -135,21 +137,21 @@ export function SourcePicker({ onContinue }: { onContinue: (selectedIds: string[
       {/* Header */}
       <div className="mb-6">
         <h2 className="text-xl font-bold mb-1" style={{ color: 'var(--color-text)' }}>
-          Connect your sources
+          {t('datasources.picker.title')}
         </h2>
         <p className="text-sm" style={{ color: 'var(--color-text-secondary)' }}>
-          Choose which data sources to include in your personal knowledge base.
+          {t('datasources.picker.subtitle')}
         </p>
       </div>
 
       {/* Cards by category */}
       <div className="flex-1 overflow-y-auto">
-        {CATEGORIES.map(({ key, label }) => (
+        {CATEGORIES.filter(({ key }) => SOURCE_CATALOG.some((s) => s.category === key && isSourceVisible(s.connector_id))).map(({ key, label }) => (
           <CategorySection
             key={key}
             category={key}
             label={label}
-            cards={SOURCE_CATALOG.filter((s) => s.category === key)}
+            cards={SOURCE_CATALOG.filter((s) => s.category === key && isSourceVisible(s.connector_id))}
             selected={selected}
             onToggle={toggle}
           />
@@ -169,8 +171,10 @@ export function SourcePicker({ onContinue }: { onContinue: (selectedIds: string[
           }}
         >
           {selected.size === 0
-            ? 'Select sources to continue'
-            : `Connect ${selected.size} source${selected.size !== 1 ? 's' : ''}`}
+            ? t('datasources.picker.select_to_continue')
+            : selected.size !== 1
+              ? t('datasources.picker.connect.other', { count: selected.size })
+              : t('datasources.picker.connect.one', { count: selected.size })}
         </button>
       </div>
     </div>

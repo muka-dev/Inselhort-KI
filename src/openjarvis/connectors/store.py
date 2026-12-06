@@ -512,6 +512,14 @@ class KnowledgeStore(MemoryBackend):
         self._conn.commit()
         return cur.rowcount > 0
 
+    def doc_ids_for_source(self, source: str) -> set[str]:
+        """Return all distinct doc_ids indexed for *source*."""
+        rows = self._conn.execute(
+            "SELECT DISTINCT doc_id FROM knowledge_chunks WHERE source = ?",
+            (source,),
+        ).fetchall()
+        return {row[0] for row in rows}
+
     def delete_by_source(self, source: str) -> int:
         """Delete all chunks with the given *source*. Returns the count removed.
 

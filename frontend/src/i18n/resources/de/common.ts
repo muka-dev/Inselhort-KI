@@ -1,0 +1,20 @@
+// Gemeinsame Texte für alle Bereiche. Bereichsspezifische Texte bitte im eigenen Bereichs-Modul.
+export default {
+  'common.save': 'Speichern',
+  'common.cancel': 'Abbrechen',
+  'common.close': 'Schließen',
+  'common.delete': 'Löschen',
+  'common.edit': 'Bearbeiten',
+  'common.back': 'Zurück',
+  'common.next': 'Weiter',
+  'common.confirm': 'Bestätigen',
+  'common.search': 'Suchen',
+  'common.retry': 'Erneut versuchen',
+  'common.loading': 'Lädt…',
+  'common.error': 'Fehler',
+  'common.yes': 'Ja',
+  'common.no': 'Nein',
+  'common.language': 'Sprache',
+  'common.skip': 'Überspringen',
+  'common.refresh': 'Aktualisieren',
+} as const;

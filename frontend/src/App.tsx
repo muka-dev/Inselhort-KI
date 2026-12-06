@@ -1,5 +1,6 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
-import { Routes, Route } from 'react-router';
+import { Routes, Route, Navigate, useNavigate } from 'react-router';
+import { SHOW_CLOUD_SOURCES } from './lib/brand';
 import { Layout } from './components/Layout';
 import { ChatPage } from './pages/ChatPage';
 import { DashboardPage } from './pages/DashboardPage';
@@ -10,10 +11,13 @@ import { DataSourcesPage } from './pages/DataSourcesPage';
 import { LogsPage } from './pages/LogsPage';
 import { CommandPalette } from './components/CommandPalette';
 import { SetupScreen } from './components/SetupScreen';
+import { SetupPage } from './pages/SetupPage';
+import { fetchSetupState } from './lib/setup-api';
 import { Toaster } from './components/ui/sonner';
 import { useAppStore } from './lib/store';
 import { fetchModels, fetchServerInfo, fetchSavings, submitSavings, isTauri } from './lib/api';
 import { OptInModal } from './components/OptInModal';
+import { LEADERBOARD_ENABLED } from './lib/supabase';
 import { UpdateChecker } from './components/Desktop/UpdateChecker';
 import { track, hashId } from './lib/analytics';
 import { offerAnalyticsChoice } from './lib/analytics-invitation';
@@ -70,18 +74,42 @@ export default function App() {
   useEffect(() => {
     if (!setupDone) return;
     let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     setModelsLoading(true);
-    fetchModels()
-      .then((m) => {
-        if (!cancelled) setModels(m);
-      })
-      // Preserve models already loaded by setup if this refresh fails.
-      .catch(() => {})
-      .finally(() => {
-        if (!cancelled) setModelsLoading(false);
-      });
-    return () => { cancelled = true; };
+    // The API server can take a while to come up after `jarvis gui`; retry
+    // instead of leaving the model list empty until a manual reload.
+    const load = (attempt: number) => {
+      fetchModels()
+        .then((m) => {
+          if (cancelled) return;
+          if (m.length > 0 || attempt >= 40) {
+            setModels(m);
+            setModelsLoading(false);
+          } else {
+            timer = setTimeout(() => load(attempt + 1), 3000);
+          }
+        })
+        // Preserve models already loaded by setup if this refresh fails.
+        .catch(() => {
+          if (cancelled) return;
+          if (attempt >= 40) setModelsLoading(false);
+          else timer = setTimeout(() => load(attempt + 1), 3000);
+        });
+    };
+    load(0);
+    return () => { cancelled = true; if (timer) clearTimeout(timer); };
   }, [setupDone, setModels, setModelsLoading]);
+
+  // inselhort: first run -> visual setup wizard (once, until finished)
+  const navigate = useNavigate();
+  useEffect(() => {
+    if (!setupDone) return;
+    fetchSetupState()
+      .then((st) => {
+        if (!st.completed && window.location.pathname !== '/setup') navigate('/setup', { replace: true });
+      })
+      .catch(() => {});
+  }, [setupDone, navigate]);
 
   // Fetch server info
   useEffect(() => {
@@ -129,7 +157,8 @@ export default function App() {
 
   // Wait for desktop setup before fetching identity or marking the dialog seen.
   useEffect(() => offerAnalyticsChoice({
-    ready: setupDone,
+    // The giveaway/leaderboard dialog only makes sense with a leaderboard key.
+    ready: setupDone && LEADERBOARD_ENABLED,
     sharingModalSeen: optInModalSeen,
     open: () => setOptInModalOpen(true),
     markSharingModalSeen: markOptInModalSeen,
@@ -192,11 +221,12 @@ export default function App() {
     <>
       <UpdateChecker />
       <Routes>
+        <Route path="setup" element={<SetupPage />} />
         <Route element={<Layout />}>
           <Route index element={<ChatPage />} />
           <Route path="dashboard" element={<DashboardPage />} />
           <Route path="settings" element={<SettingsPage />} />
-          <Route path="get-started" element={<GetStartedPage />} />
+          <Route path="get-started" element={SHOW_CLOUD_SOURCES ? <GetStartedPage /> : <Navigate to="/" replace />} />
           <Route path="data-sources" element={<DataSourcesPage />} />
           <Route path="agents" element={<AgentsPage />} />
           <Route path="logs" element={<LogsPage />} />

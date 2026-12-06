@@ -176,6 +176,47 @@ def _detect_amd_gpu() -> Optional[GpuInfo]:
     return GpuInfo(vendor="amd", name=name, vram_gb=vram_gb, count=count)
 
 
+_WINDOWS_GPU_VENDORS = (
+    ("nvidia", "nvidia"),
+    ("amd", "amd"),
+    ("radeon", "amd"),
+    ("intel", "intel"),
+)
+
+
+def _detect_windows_gpu() -> Optional[GpuInfo]:
+    """Detect GPUs on Windows via WMI, including integrated ones (no rocm-smi).
+
+    Integrated GPUs share system RAM; WMI reports only a small dedicated
+    aperture, so ``vram_gb`` is left at 0 and memory sizing falls back to RAM.
+    """
+    if platform.system() != "Windows":
+        return None
+    raw = _run_cmd(
+        [
+            "powershell",
+            "-NoProfile",
+            "-Command",
+            "Get-CimInstance Win32_VideoController | "
+            'ForEach-Object { "$($_.Name)|$($_.AdapterRAM)" }',
+        ]
+    )
+    for line in raw.splitlines():
+        name, _, ram = line.strip().partition("|")
+        lowered = name.lower()
+        vendor = next((v for key, v in _WINDOWS_GPU_VENDORS if key in lowered), "")
+        if not vendor:
+            continue  # e.g. "Microsoft Basic Display Adapter"
+        try:
+            vram_gb = round(int(ram) / (1024**3), 1)
+        except ValueError:
+            vram_gb = 0.0
+        if vram_gb < 2:  # integrated GPU: shared memory
+            return GpuInfo(vendor=vendor, name=f"{name.strip()} (iGPU)", count=1)
+        return GpuInfo(vendor=vendor, name=name.strip(), vram_gb=vram_gb, count=1)
+    return None
+
+
 def _detect_apple_gpu() -> Optional[GpuInfo]:
     if platform.system() != "Darwin":
         return None
@@ -248,7 +289,12 @@ def _total_ram_gb() -> float:
 
 def detect_hardware() -> HardwareInfo:
     """Auto-detect hardware capabilities with graceful fallbacks."""
-    gpu = _detect_nvidia_gpu() or _detect_amd_gpu() or _detect_apple_gpu()
+    gpu = (
+        _detect_nvidia_gpu()
+        or _detect_amd_gpu()
+        or _detect_apple_gpu()
+        or _detect_windows_gpu()
+    )
     return HardwareInfo(
         platform=platform.system().lower(),
         cpu_brand=_detect_cpu_brand(),
