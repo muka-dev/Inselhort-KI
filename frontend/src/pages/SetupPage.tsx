@@ -12,8 +12,7 @@ import {
   pullWizardModel, selectMemoryBackend,
   type WizardHardware, type WizardModel, type WizardBackend, type PullEvent,
 } from '../lib/setup-api';
-
-const STEPS = ['Welcome', 'Check', 'Model', 'Memory', 'Sources', 'Done'] as const;
+import { useT } from '../i18n';
 
 const card = {
   background: 'var(--color-surface)',
@@ -73,6 +72,7 @@ function ModelStep({ models, selected, onSelect, hardware }: {
   models: WizardModel[]; selected: string; onSelect: (id: string) => void;
   hardware: WizardHardware | null;
 }) {
+  const t = useT();
   return (
     <div className="flex flex-col gap-3">
       {models.map((m) => (
@@ -91,27 +91,27 @@ function ModelStep({ models, selected, onSelect, hardware }: {
             {m.recommended && (
               <span className="text-[11px] px-2 py-0.5 rounded-full"
                 style={{ background: 'var(--color-accent-subtle)', color: 'var(--color-accent)' }}>
-                Recommended
+                {t('pages.setup.model.recommended')}
               </span>
             )}
             {m.installed && (
               <span className="text-[11px] px-2 py-0.5 rounded-full"
                 style={{ background: 'rgba(22,163,74,0.1)', color: '#16a34a' }}>
-                Already installed
+                {t('pages.setup.model.installed')}
               </span>
             )}
           </div>
           <div className="text-sm mb-2" style={{ color: 'var(--color-text-secondary)' }}>{m.desc}</div>
           <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs" style={{ color: 'var(--color-text-tertiary)' }}>
             <span>{m.origin}</span>
-            <span>{m.installed ? 'No download needed' : `Download ca. ${m.size_gb} GB, about ${m.minutes} min.`}</span>
-            {!m.fits && <span style={{ color: '#d97706' }}>May run slowly on this hardware</span>}
+            <span>{m.installed ? t('pages.setup.model.noDownload') : t('pages.setup.model.download', { size: m.size_gb, minutes: m.minutes })}</span>
+            {!m.fits && <span style={{ color: '#d97706' }}>{t('pages.setup.model.slow')}</span>}
           </div>
         </button>
       ))}
       {hardware && hardware.free_disk_gb < 10 && (
         <div className="text-xs" style={{ color: '#d97706' }}>
-          Only {hardware.free_disk_gb} GB of storage are free. Please free up space before downloading.
+          {t('pages.setup.model.lowDisk', { free: hardware.free_disk_gb })}
         </div>
       )}
     </div>
@@ -119,6 +119,11 @@ function ModelStep({ models, selected, onSelect, hardware }: {
 }
 
 export function SetupPage() {
+  const t = useT();
+  const steps = [
+    t('pages.setup.step.welcome'), t('pages.setup.step.check'), t('pages.setup.step.model'),
+    t('pages.setup.step.memory'), t('pages.setup.step.sources'), t('pages.setup.step.done'),
+  ];
   const nav = useNavigate();
   const [step, setStep] = useState(0);
   const [hw, setHw] = useState<WizardHardware | null>(null);
@@ -168,7 +173,7 @@ export function SetupPage() {
     } catch {
       if (!ac.signal.aborted) {
         failed = true;
-        setPull({ error: 'The connection was interrupted. Please try again.' });
+        setPull({ error: t('pages.setup.pull.interrupted') });
       }
     }
     setPulling(false);
@@ -189,7 +194,7 @@ export function SetupPage() {
       await selectMemoryBackend(backend, backend === 'pgvector' && dsn ? { dsn } : {});
       setStep(4);
     } catch (e) {
-      setMemError(e instanceof Error ? e.message : 'This memory could not be started.');
+      setMemError(e instanceof Error ? e.message : t('pages.setup.memory.startFailed'));
     }
     setMemBusy(false);
   };
@@ -201,8 +206,8 @@ export function SetupPage() {
       <div className="w-full max-w-2xl mx-6 my-8 p-8 rounded-2xl"
         style={{ background: 'var(--color-bg-secondary)', border: '1px solid var(--color-border)' }}>
         {/* progress */}
-        <div className="flex items-center gap-1.5 mb-8" aria-label="Progress">
-          {STEPS.map((s, i) => (
+        <div className="flex items-center gap-1.5 mb-8" aria-label={t('pages.setup.progress')}>
+          {steps.map((s, i) => (
             <div key={s} className="flex-1">
               <div className="h-1.5 rounded-full transition-all"
                 style={{ background: i <= step ? 'var(--color-accent)' : 'var(--color-bg-tertiary)' }} />
@@ -215,65 +220,65 @@ export function SetupPage() {
         {step === 0 && (
           <div className="text-center py-4">
             <div className="flex justify-center mb-6"><BrandLogo height={56} /></div>
-            <h1 className="text-2xl font-semibold mb-3" style={{ color: 'var(--color-text)' }}>Welcome</h1>
+            <h1 className="text-2xl font-semibold mb-3" style={{ color: 'var(--color-text)' }}>{t('pages.setup.welcome.title')}</h1>
             <p className="text-sm mb-2" style={{ color: 'var(--color-text-secondary)' }}>
-              We will set up your box in a few minutes.
+              {t('pages.setup.welcome.intro')}
             </p>
             <p className="text-sm mb-8 inline-flex items-center gap-2" style={{ color: 'var(--color-text-secondary)' }}>
               <ShieldCheck size={16} style={{ color: 'var(--color-accent)' }} />
-              Everything stays on this box. Your documents never leave your network.
+              {t('pages.setup.welcome.privacy')}
             </p>
-            <div><Primary onClick={() => setStep(1)}>Get started <ArrowRight size={16} /></Primary></div>
+            <div><Primary onClick={() => setStep(1)}>{t('pages.setup.welcome.start')} <ArrowRight size={16} /></Primary></div>
           </div>
         )}
 
         {step === 1 && (
           <div>
-            <h2 className="text-xl font-semibold mb-1" style={{ color: 'var(--color-text)' }}>Checking your box</h2>
+            <h2 className="text-xl font-semibold mb-1" style={{ color: 'var(--color-text)' }}>{t('pages.setup.check.title')}</h2>
             <p className="text-sm mb-5" style={{ color: 'var(--color-text-secondary)' }}>
-              We pick the AI models that run well on this hardware.
+              {t('pages.setup.check.intro')}
             </p>
             {!hw ? (
               <div className="flex items-center gap-2 text-sm" style={{ color: 'var(--color-text-secondary)' }}>
-                <Loader2 size={16} className="animate-spin" /> Looking at your hardware...
+                <Loader2 size={16} className="animate-spin" /> {t('pages.setup.check.looking')}
               </div>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <Stat icon={Cpu} label="Processor" value={`${hw.cpu} (${hw.cores} cores)`} />
-                <Stat icon={MemoryStick} label="Memory" value={`${hw.ram_gb} GB`}
+                <Stat icon={Cpu} label={t('pages.setup.check.processor')} value={t('pages.setup.check.cores', { cpu: hw.cpu, cores: hw.cores })} />
+                <Stat icon={MemoryStick} label={t('pages.setup.check.memory')} value={`${hw.ram_gb} GB`}
                   ok={hw.checks.find((c) => c.key === 'ram')?.ok} />
-                <Stat icon={Zap} label="Graphics" value={hw.gpu ?? 'Processor only'} />
-                <Stat icon={HardDrive} label="Free storage" value={`${hw.free_disk_gb} GB`}
+                <Stat icon={Zap} label={t('pages.setup.check.graphics')} value={hw.gpu ?? t('pages.setup.check.cpuOnly')} />
+                <Stat icon={HardDrive} label={t('pages.setup.check.storage')} value={`${hw.free_disk_gb} GB`}
                   ok={hw.checks.find((c) => c.key === 'disk')?.ok} />
               </div>
             )}
             {hw?.status === 'limited' && (
               <p className="text-xs mt-4" style={{ color: '#d97706' }}>
-                This box is a little tight on resources. Smaller models will run best.
+                {t('pages.setup.check.limited')}
               </p>
             )}
             <div className="flex justify-between mt-8">
-              <Ghost onClick={() => setStep(0)}><ArrowLeft size={16} /> Back</Ghost>
-              <Primary onClick={() => setStep(2)} disabled={!hw}>Continue <ArrowRight size={16} /></Primary>
+              <Ghost onClick={() => setStep(0)}><ArrowLeft size={16} /> {t('common.back')}</Ghost>
+              <Primary onClick={() => setStep(2)} disabled={!hw}>{t('pages.setup.continue')} <ArrowRight size={16} /></Primary>
             </div>
           </div>
         )}
 
         {step === 2 && (
           <div>
-            <h2 className="text-xl font-semibold mb-1" style={{ color: 'var(--color-text)' }}>Choose your AI model</h2>
+            <h2 className="text-xl font-semibold mb-1" style={{ color: 'var(--color-text)' }}>{t('pages.setup.model.title')}</h2>
             <p className="text-sm mb-5" style={{ color: 'var(--color-text-secondary)' }}>
-              The model is downloaded once. After that it runs fully offline.
+              {t('pages.setup.model.intro')}
             </p>
             {models.length === 0 ? (
               <div className="flex items-center gap-2 text-sm" style={{ color: 'var(--color-text-secondary)' }}>
-                <Loader2 size={16} className="animate-spin" /> Loading suggestions...
+                <Loader2 size={16} className="animate-spin" /> {t('pages.setup.model.loading')}
               </div>
             ) : pulling || pull ? (
               <div className="p-5 rounded-xl" style={card}>
                 <div className="flex items-center gap-2 mb-3 text-sm font-medium" style={{ color: 'var(--color-text)' }}>
                   <Download size={16} style={{ color: 'var(--color-accent)' }} />
-                  {pull?.error ? 'Download paused' : `Downloading ${chosen?.family ?? 'model'}`}
+                  {pull?.error ? t('pages.setup.model.paused') : t('pages.setup.model.downloading', { name: chosen?.family ?? t('pages.setup.model.fallbackName') })}
                 </div>
                 <div className="h-2.5 rounded-full overflow-hidden" style={{ background: 'var(--color-bg-tertiary)' }}>
                   <div className="h-full rounded-full transition-all"
@@ -283,8 +288,8 @@ export function SetupPage() {
                   {pull?.error
                     ? pull.error
                     : pull?.total_gb
-                      ? `${pull.done_gb} of ${pull.total_gb} GB (${pct}%)`
-                      : 'Preparing...'}
+                      ? t('pages.setup.model.progress', { done: pull.done_gb ?? 0, total: pull.total_gb, pct })
+                      : t('pages.setup.model.preparing')}
                 </div>
               </div>
             ) : (
@@ -292,16 +297,16 @@ export function SetupPage() {
             )}
             <div className="flex justify-between mt-8">
               <Ghost onClick={() => { abortRef.current?.abort(); setPull(null); setPulling(false); setStep(1); }}>
-                <ArrowLeft size={16} /> Back
+                <ArrowLeft size={16} /> {t('common.back')}
               </Ghost>
               {pull?.error ? (
                 <div className="flex gap-2">
-                  <Ghost onClick={() => setPull(null)}>Change model</Ghost>
-                  <Primary onClick={startPull}>Try again</Primary>
+                  <Ghost onClick={() => setPull(null)}>{t('pages.setup.model.change')}</Ghost>
+                  <Primary onClick={startPull}>{t('common.retry')}</Primary>
                 </div>
               ) : (
                 <Primary onClick={startPull} disabled={!chosen || pulling}>
-                  {chosen?.installed ? 'Continue' : 'Download and continue'} <ArrowRight size={16} />
+                  {chosen?.installed ? t('pages.setup.continue') : t('pages.setup.model.downloadContinue')} <ArrowRight size={16} />
                 </Primary>
               )}
             </div>
@@ -310,9 +315,9 @@ export function SetupPage() {
 
         {step === 3 && (
           <div>
-            <h2 className="text-xl font-semibold mb-1" style={{ color: 'var(--color-text)' }}>How should your box remember?</h2>
+            <h2 className="text-xl font-semibold mb-1" style={{ color: 'var(--color-text)' }}>{t('pages.setup.memory.title')}</h2>
             <p className="text-sm mb-5" style={{ color: 'var(--color-text-secondary)' }}>
-              This is where your documents are indexed. The standard works for most firms.
+              {t('pages.setup.memory.intro')}
             </p>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {backends.map((b) => {
@@ -336,9 +341,9 @@ export function SetupPage() {
                       <span className="text-sm font-semibold" style={{ color: 'var(--color-text)' }}>{b.label}</span>
                       {b.id === 'sqlite' && (
                         <span className="text-[11px] px-2 py-0.5 rounded-full"
-                          style={{ background: 'var(--color-accent-subtle)', color: 'var(--color-accent)' }}>Recommended</span>
+                          style={{ background: 'var(--color-accent-subtle)', color: 'var(--color-accent)' }}>{t('pages.setup.model.recommended')}</span>
                       )}
-                      {off && <span className="text-[11px]" style={{ color: 'var(--color-text-tertiary)' }}>Not installed</span>}
+                      {off && <span className="text-[11px]" style={{ color: 'var(--color-text-tertiary)' }}>{t('pages.setup.memory.notInstalled')}</span>}
                     </div>
                     <div className="text-sm" style={{ color: 'var(--color-text-secondary)' }}>{b.description}</div>
                   </button>
@@ -356,24 +361,24 @@ export function SetupPage() {
             )}
             {memError && <p className="text-xs mt-3" style={{ color: '#d97706' }}>{memError}</p>}
             <div className="flex justify-between mt-8">
-              <Ghost onClick={() => setStep(2)}><ArrowLeft size={16} /> Back</Ghost>
-              <Primary onClick={confirmMemory} disabled={memBusy}>Continue <ArrowRight size={16} /></Primary>
+              <Ghost onClick={() => setStep(2)}><ArrowLeft size={16} /> {t('common.back')}</Ghost>
+              <Primary onClick={confirmMemory} disabled={memBusy}>{t('pages.setup.continue')} <ArrowRight size={16} /></Primary>
             </div>
           </div>
         )}
 
         {step === 4 && (
           <div>
-            <h2 className="text-xl font-semibold mb-1" style={{ color: 'var(--color-text)' }}>Add your first documents</h2>
+            <h2 className="text-xl font-semibold mb-1" style={{ color: 'var(--color-text)' }}>{t('pages.setup.sources.title')}</h2>
             <p className="text-sm mb-5" style={{ color: 'var(--color-text-secondary)' }}>
-              You can skip this and add folders at any time.
+              {t('pages.setup.sources.intro')}
             </p>
             {srcIds === null ? (
               <>
                 <SourcePicker onContinue={(ids) => (ids.length ? setSrcIds(ids) : setStep(5))} />
                 <div className="flex justify-between mt-4">
-                  <Ghost onClick={() => setStep(3)}><ArrowLeft size={16} /> Back</Ghost>
-                  <Ghost onClick={() => setStep(5)}>Skip for now</Ghost>
+                  <Ghost onClick={() => setStep(3)}><ArrowLeft size={16} /> {t('common.back')}</Ghost>
+                  <Ghost onClick={() => setStep(5)}>{t('pages.setup.sources.skip')}</Ghost>
                 </div>
               </>
             ) : (
@@ -388,13 +393,13 @@ export function SetupPage() {
               style={{ background: 'rgba(22,163,74,0.12)', color: '#16a34a' }}>
               <CheckCircle2 size={30} />
             </div>
-            <h2 className="text-2xl font-semibold mb-3" style={{ color: 'var(--color-text)' }}>Your box is ready</h2>
+            <h2 className="text-2xl font-semibold mb-3" style={{ color: 'var(--color-text)' }}>{t('pages.setup.done.title')}</h2>
             <div className="text-sm mb-8 flex flex-col gap-1" style={{ color: 'var(--color-text-secondary)' }}>
-              <span>Model: {chosen?.family ?? 'default'}{modelReady ? '' : ' (will be loaded on first use)'}</span>
-              <span>Memory: {backends.find((b) => b.id === backend)?.label ?? 'Standard'}</span>
+              <span>{t('pages.setup.done.model', { name: chosen?.family ?? t('pages.setup.done.modelDefault') })}{modelReady ? '' : t('pages.setup.done.modelLater')}</span>
+              <span>{t('pages.setup.done.memory', { name: backends.find((b) => b.id === backend)?.label ?? t('pages.setup.done.memoryDefault') })}</span>
             </div>
             <Primary onClick={finish} disabled={saving}>
-              {saving ? <Loader2 size={16} className="animate-spin" /> : null} Open the assistant <ArrowRight size={16} />
+              {saving ? <Loader2 size={16} className="animate-spin" /> : null} {t('pages.setup.done.open')} <ArrowRight size={16} />
             </Primary>
           </div>
         )}
