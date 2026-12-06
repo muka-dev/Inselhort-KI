@@ -392,6 +392,7 @@ export function SetupPage() {
             <div className="text-sm mb-8 flex flex-col gap-1" style={{ color: 'var(--color-text-secondary)' }}>
               <span>Model: {chosen?.family ?? 'default'}{modelReady ? '' : ' (will be loaded on first use)'}</span>
               <span>Memory: {backends.find((b) => b.id === backend)?.label ?? 'Standard'}</span>
+              <span>Address for your team: {window.location.origin}</span>
             </div>
             <Primary onClick={finish} disabled={saving}>
               {saving ? <Loader2 size={16} className="animate-spin" /> : null} Open the assistant <ArrowRight size={16} />
