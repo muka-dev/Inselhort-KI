@@ -8,6 +8,7 @@
 import { useSyncExternalStore } from 'react';
 
 import deAgents from './resources/de/agents';
+import deAuth from './resources/de/auth';
 import deChat from './resources/de/chat';
 import deCommon from './resources/de/common';
 import deConnectors from './resources/de/connectors';
@@ -17,6 +18,7 @@ import dePages from './resources/de/pages';
 import deSettings from './resources/de/settings';
 
 import enAgents from './resources/en/agents';
+import enAuth from './resources/en/auth';
 import enChat from './resources/en/chat';
 import enCommon from './resources/en/common';
 import enConnectors from './resources/en/connectors';
@@ -28,6 +30,7 @@ import enSettings from './resources/en/settings';
 export const de = {
   ...deCommon,
   ...deAgents,
+  ...deAuth,
   ...deChat,
   ...deConnectors,
   ...deDatasources,
@@ -41,6 +44,7 @@ export type TKey = keyof typeof de;
 const en: Record<TKey, string> = {
   ...enCommon,
   ...enAgents,
+  ...enAuth,
   ...enChat,
   ...enConnectors,
   ...enDatasources,
