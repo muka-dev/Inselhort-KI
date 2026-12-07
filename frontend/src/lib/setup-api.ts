@@ -59,6 +59,9 @@ export type WizardStorage = {
   status: 'ok' | 'fehler' | 'nicht_konfiguriert';
   checks: { key: string; ok: boolean; label: string }[];
   detail?: string;
+  fido2_registered?: boolean;
+  slot_count?: number;
+  has_two_slots?: boolean;
 };
 /** Read-only LUKS status of the data volume. */
 export const fetchWizardStorage = () => getJson<WizardStorage>('/v1/setup/storage');

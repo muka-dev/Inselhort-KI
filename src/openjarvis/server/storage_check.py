@@ -42,7 +42,13 @@ def check_luks(info: Dict[str, Any]) -> Dict[str, Any]:
         {"key": "slots", "ok": info["slots"] >= 2, "label": "Wiederherstellungsschlüssel vorhanden"},
     ]
     status = "ok" if all(c["ok"] for c in checks) else "fehler"
-    return {"status": status, "checks": checks}
+    return {
+        "status": status,
+        "checks": checks,
+        "fido2_registered": info["fido2"],
+        "slot_count": info["slots"],
+        "has_two_slots": info["slots"] >= 2,
+    }
 
 
 def storage_status(device: Optional[str] = None) -> Dict[str, Any]:
