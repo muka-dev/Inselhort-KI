@@ -258,11 +258,11 @@ export function SetupPage() {
             {storage && storage.status !== 'nicht_konfiguriert' && (
               <div className="mt-4 text-sm" style={{ color: 'var(--color-text-secondary)' }}>
                 <div className="font-medium mb-1" style={{ color: storage.status === 'ok' ? 'var(--color-text)' : '#d97706' }}>
-                  {storage.status === 'ok' ? 'Encrypted storage: verified' : 'Encrypted storage: not verified'}
+                  {storage.status === 'ok' ? 'Verschlüsselter Speicher: geprüft' : 'Verschlüsselter Speicher: nicht geprüft'}
                 </div>
                 <ul className="text-xs space-y-0.5">
                   {storage.checks.map((c) => (
-                    <li key={c.key}>{c.ok ? 'ok' : 'missing'}: {c.label}</li>
+                    <li key={c.key}>{c.ok ? 'ok' : 'fehlt'}: {c.label}</li>
                   ))}
                 </ul>
               </div>
