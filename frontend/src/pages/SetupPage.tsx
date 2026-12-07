@@ -264,6 +264,9 @@ export function SetupPage() {
                   {storage.checks.map((c) => (
                     <li key={c.key}>{c.ok ? 'ok' : 'fehlt'}: {c.label}</li>
                   ))}
+                  {storage.slot_count !== undefined && (
+                    <li>Schlüssel-Steckplätze belegt: {storage.slot_count}</li>
+                  )}
                 </ul>
               </div>
             )}
