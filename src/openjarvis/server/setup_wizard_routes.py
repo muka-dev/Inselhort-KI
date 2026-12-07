@@ -16,6 +16,7 @@ from typing import Any, AsyncIterator, Dict, List
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
 
+from openjarvis.server.storage_check import storage_status
 from openjarvis.core.config import (
     _MODEL_TIERS,
     DEFAULT_CONFIG_DIR,
@@ -147,6 +148,12 @@ async def setup_state() -> Dict[str, Any]:
 @router.get("/hardware")
 async def setup_hardware() -> Dict[str, Any]:
     return _hardware_payload()
+
+
+@router.get("/storage")
+async def setup_storage() -> Dict[str, Any]:
+    """Nur lesend: Status der LUKS-Verschlüsselung des Datenträgers."""
+    return storage_status()
 
 
 @router.get("/models")

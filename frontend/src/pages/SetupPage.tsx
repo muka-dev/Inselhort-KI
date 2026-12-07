@@ -9,6 +9,7 @@ import { SourcePicker } from '../components/setup/SourcePicker';
 import { SourceConnectFlow } from '../components/setup/SourceConnectFlow';
 import {
   fetchWizardHardware, fetchWizardModels, fetchWizardBackends, finishSetup,
+  fetchWizardStorage, type WizardStorage,
   pullWizardModel, selectMemoryBackend,
   type WizardHardware, type WizardModel, type WizardBackend, type PullEvent,
 } from '../lib/setup-api';
@@ -121,6 +122,7 @@ function ModelStep({ models, selected, onSelect, hardware }: {
 export function SetupPage() {
   const nav = useNavigate();
   const [step, setStep] = useState(0);
+  const [storage, setStorage] = useState<WizardStorage | null>(null);
   const [hw, setHw] = useState<WizardHardware | null>(null);
   const [models, setModels] = useState<WizardModel[]>([]);
   const [backends, setBackends] = useState<WizardBackend[]>([]);
@@ -138,6 +140,7 @@ export function SetupPage() {
 
   useEffect(() => {
     fetchWizardHardware().then(setHw).catch(() => setHw(null));
+    fetchWizardStorage().then(setStorage).catch(() => setStorage(null));
     fetchWizardBackends().then((b) => {
       setBackends(b);
       setBackend(b.find((x) => x.selected)?.id ?? 'sqlite');
@@ -245,6 +248,18 @@ export function SetupPage() {
                 <Stat icon={Zap} label="Graphics" value={hw.gpu ?? 'Processor only'} />
                 <Stat icon={HardDrive} label="Free storage" value={`${hw.free_disk_gb} GB`}
                   ok={hw.checks.find((c) => c.key === 'disk')?.ok} />
+              </div>
+            )}
+            {storage && storage.status !== 'nicht_konfiguriert' && (
+              <div className="mt-4 text-sm" style={{ color: 'var(--color-text-secondary)' }}>
+                <div className="font-medium mb-1" style={{ color: storage.status === 'ok' ? 'var(--color-text)' : '#d97706' }}>
+                  {storage.status === 'ok' ? 'Encrypted storage: verified' : 'Encrypted storage: not verified'}
+                </div>
+                <ul className="text-xs space-y-0.5">
+                  {storage.checks.map((c) => (
+                    <li key={c.key}>{c.ok ? 'ok' : 'missing'}: {c.label}</li>
+                  ))}
+                </ul>
               </div>
             )}
             {hw?.status === 'limited' && (

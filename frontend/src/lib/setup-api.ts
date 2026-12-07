@@ -55,6 +55,13 @@ async function getJson<T>(path: string): Promise<T> {
 
 export const fetchSetupState = () => getJson<{ completed: boolean }>('/v1/setup/state');
 export const fetchWizardHardware = () => getJson<WizardHardware>('/v1/setup/hardware');
+export type WizardStorage = {
+  status: 'ok' | 'fehler' | 'nicht_konfiguriert';
+  checks: { key: string; ok: boolean; label: string }[];
+  detail?: string;
+};
+/** Read-only LUKS status of the data volume. */
+export const fetchWizardStorage = () => getJson<WizardStorage>('/v1/setup/storage');
 export const fetchWizardModels = () =>
   getJson<{ options: WizardModel[] }>('/v1/setup/models').then((r) => r.options);
 const SQLITE_ONLY: WizardBackend[] = [
