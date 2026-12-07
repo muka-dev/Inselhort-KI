@@ -34,9 +34,11 @@ class AuthMiddleware(BaseHTTPMiddleware):
     per-channel signature verification instead.
     """
 
-    def __init__(self, app, api_key: str = "") -> None:  # noqa: ANN001
+    def __init__(self, app, api_key: str = "", passkeys=None) -> None:  # noqa: ANN001
         super().__init__(app)
         self._api_key = api_key or os.environ.get("OPENJARVIS_API_KEY", "")
+        # Optional PasskeyAuth: a valid passkey session token also passes.
+        self._passkeys = passkeys
 
     async def dispatch(self, request: Request, call_next):  # noqa: ANN001
         # Browser CORS preflights never carry Authorization, and rejecting
@@ -46,7 +48,11 @@ class AuthMiddleware(BaseHTTPMiddleware):
         # preflight is identified by both headers required by the CORS protocol.
         if self._is_cors_preflight(request):
             return await call_next(request)
-        if self._api_key and self._requires_auth(request.url.path):
+        if (
+            self._api_key
+            and self._requires_auth(request.url.path)
+            and not self._is_public_auth(request.url.path)
+        ):
             auth = request.headers.get("Authorization", "")
             if not auth:
                 return JSONResponse(
@@ -55,7 +61,10 @@ class AuthMiddleware(BaseHTTPMiddleware):
                 )
             scheme, _, token = auth.partition(" ")
             # Constant-time comparison to avoid leaking the key via timing.
-            if scheme.lower() != "bearer" or not _api_keys_match(token, self._api_key):
+            if scheme.lower() != "bearer" or not (
+                _api_keys_match(token, self._api_key)
+                or (self._passkeys is not None and self._passkeys.valid_session(token))
+            ):
                 return JSONResponse(
                     {"detail": "Invalid API key"},
                     status_code=401,
@@ -68,6 +77,15 @@ class AuthMiddleware(BaseHTTPMiddleware):
             request.method == "OPTIONS"
             and bool(request.headers.get("Origin"))
             and bool(request.headers.get("Access-Control-Request-Method"))
+        )
+
+    @staticmethod
+    def _is_public_auth(path: str) -> bool:
+        """Login must be reachable before a session exists (status, login steps)."""
+        return path in (
+            "/v1/auth/status",
+            "/v1/auth/login/options",
+            "/v1/auth/login/verify",
         )
 
     @staticmethod
@@ -160,6 +178,7 @@ def _offered_websocket_auth(websocket) -> tuple[str, str | None]:  # noqa: ANN00
 def authenticate_websocket(
     websocket,  # noqa: ANN001
     expected_key: str,
+    session_valid=None,  # noqa: ANN001
 ) -> tuple[bool, str | None]:
     """Authenticate a WebSocket and return its negotiated auth subprotocol.
 
@@ -186,7 +205,31 @@ def authenticate_websocket(
     protocol_valid = bool(credential_protocol and expected_protocol) and (
         _api_keys_match(credential_protocol, expected_protocol)
     )
+    if session_valid is not None:
+        # Passkey session tokens travel the same two ways as the API key.
+        if session_valid(header_token) or (
+            credential_protocol.startswith(_WS_KEY_PROTOCOL_PREFIX)
+            and session_valid(_decode_protocol_token(credential_protocol))
+        ):
+            return True, selected_protocol
     return header_valid or protocol_valid, selected_protocol
+
+
+def _decode_protocol_token(credential_protocol: str) -> str:
+    """Return the token inside an ``openjarvis.key.b64url.<token>`` protocol, or ""."""
+    encoded = credential_protocol[len(_WS_KEY_PROTOCOL_PREFIX) :]
+    try:
+        padded = encoded + "=" * (-len(encoded) % 4)
+        return base64.urlsafe_b64decode(padded.encode("ascii")).decode("utf-8")
+    except (ValueError, UnicodeError):
+        return ""
+
+
+def passkey_session_check(websocket):  # noqa: ANN001
+    """Return the passkey session validator of this app, or None if there is none."""
+    passkeys = getattr(getattr(websocket, "app", None), "state", None)
+    passkeys = getattr(passkeys, "passkeys", None)
+    return passkeys.valid_session if passkeys is not None else None
 
 
 def websocket_authorized(websocket, expected_key: str) -> bool:  # noqa: ANN001
