@@ -52,6 +52,7 @@ export default {
   'pages.setup.done.modelLater': ' (will be loaded on first use)',
   'pages.setup.done.memory': 'Memory: {name}',
   'pages.setup.done.memoryDefault': 'Standard',
+  'pages.setup.done.address': 'Address for your team: {url}',
   'pages.setup.done.open': 'Open the assistant',
   'pages.dashboard.title': 'System Overview',
   'pages.dashboard.intro': 'Live telemetry for the on-device inference engine — power draw, token throughput, and cost savings versus cloud APIs.',

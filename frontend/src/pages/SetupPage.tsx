@@ -9,6 +9,7 @@ import { SourcePicker } from '../components/setup/SourcePicker';
 import { SourceConnectFlow } from '../components/setup/SourceConnectFlow';
 import {
   fetchWizardHardware, fetchWizardModels, fetchWizardBackends, finishSetup,
+  fetchWizardStorage, type WizardStorage,
   pullWizardModel, selectMemoryBackend,
   type WizardHardware, type WizardModel, type WizardBackend, type PullEvent,
 } from '../lib/setup-api';
@@ -126,6 +127,7 @@ export function SetupPage() {
   ];
   const nav = useNavigate();
   const [step, setStep] = useState(0);
+  const [storage, setStorage] = useState<WizardStorage | null>(null);
   const [hw, setHw] = useState<WizardHardware | null>(null);
   const [models, setModels] = useState<WizardModel[]>([]);
   const [backends, setBackends] = useState<WizardBackend[]>([]);
@@ -143,6 +145,7 @@ export function SetupPage() {
 
   useEffect(() => {
     fetchWizardHardware().then(setHw).catch(() => setHw(null));
+    fetchWizardStorage().then(setStorage).catch(() => setStorage(null));
     fetchWizardBackends().then((b) => {
       setBackends(b);
       setBackend(b.find((x) => x.selected)?.id ?? 'sqlite');
@@ -250,6 +253,18 @@ export function SetupPage() {
                 <Stat icon={Zap} label={t('pages.setup.check.graphics')} value={hw.gpu ?? t('pages.setup.check.cpuOnly')} />
                 <Stat icon={HardDrive} label={t('pages.setup.check.storage')} value={`${hw.free_disk_gb} GB`}
                   ok={hw.checks.find((c) => c.key === 'disk')?.ok} />
+              </div>
+            )}
+            {storage && storage.status !== 'nicht_konfiguriert' && (
+              <div className="mt-4 text-sm" style={{ color: 'var(--color-text-secondary)' }}>
+                <div className="font-medium mb-1" style={{ color: storage.status === 'ok' ? 'var(--color-text)' : '#d97706' }}>
+                  {storage.status === 'ok' ? 'Verschlüsselter Speicher: geprüft' : 'Verschlüsselter Speicher: nicht geprüft'}
+                </div>
+                <ul className="text-xs space-y-0.5">
+                  {storage.checks.map((c) => (
+                    <li key={c.key}>{c.ok ? 'ok' : 'fehlt'}: {c.label}</li>
+                  ))}
+                </ul>
               </div>
             )}
             {hw?.status === 'limited' && (
@@ -397,6 +412,7 @@ export function SetupPage() {
             <div className="text-sm mb-8 flex flex-col gap-1" style={{ color: 'var(--color-text-secondary)' }}>
               <span>{t('pages.setup.done.model', { name: chosen?.family ?? t('pages.setup.done.modelDefault') })}{modelReady ? '' : t('pages.setup.done.modelLater')}</span>
               <span>{t('pages.setup.done.memory', { name: backends.find((b) => b.id === backend)?.label ?? t('pages.setup.done.memoryDefault') })}</span>
+              <span>{t('pages.setup.done.address', { url: window.location.origin })}</span>
             </div>
             <Primary onClick={finish} disabled={saving}>
               {saving ? <Loader2 size={16} className="animate-spin" /> : null} {t('pages.setup.done.open')} <ArrowRight size={16} />
