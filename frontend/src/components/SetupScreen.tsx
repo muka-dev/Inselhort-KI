@@ -11,11 +11,12 @@ import {
 import { useAppStore } from '../lib/store';
 import { isEmbedOnlyModel } from '../lib/model-capabilities';
 import { InferenceRecoveryButton, InferenceSourceSetup } from './InferenceSourceSetup';
+import { useT } from '../i18n';
 
 const STEPS = [
-  { key: 'ollama_ready', label: 'Inference Engine', icon: Cpu, detail: 'Starting Ollama...' },
-  { key: 'model_ready', label: 'AI Model', icon: Database, detail: 'Loading model...' },
-  { key: 'server_ready', label: 'API Server', icon: Server, detail: 'Starting server...' },
+  { key: 'ollama_ready', label: 'chat.setup.stepEngine', icon: Cpu, detail: 'chat.setup.stepEngineDetail' },
+  { key: 'model_ready', label: 'chat.setup.stepModel', icon: Database, detail: 'chat.setup.stepModelDetail' },
+  { key: 'server_ready', label: 'chat.setup.stepApi', icon: Server, detail: 'chat.setup.stepApiDetail' },
 ] as const;
 
 type StepKey = (typeof STEPS)[number]['key'];
@@ -33,6 +34,7 @@ function StepRow({
   active: boolean;
   detail: string;
 }) {
+  const t = useT();
   return (
     <div
       className="flex items-center gap-4 px-5 py-4 rounded-xl transition-all"
@@ -59,7 +61,7 @@ function StepRow({
           {label}
         </div>
         <div className="text-xs truncate" style={{ color: 'var(--color-text-tertiary)', maxWidth: '280px' }}>
-          {done ? 'Ready' : active ? detail : 'Waiting...'}
+          {done ? t('chat.setup.ready') : active ? detail : t('chat.setup.waiting')}
         </div>
       </div>
       <div className="shrink-0">
@@ -79,6 +81,7 @@ function StepRow({
 }
 
 export function SetupScreen({ onReady }: { onReady: () => void }) {
+  const t = useT();
   const [status, setStatus] = useState<SetupStatus | null>(null);
   const [statusChecked, setStatusChecked] = useState(false);
   const [setupInitiated, setSetupInitiated] = useState(false);
@@ -173,10 +176,10 @@ export function SetupScreen({ onReady }: { onReady: () => void }) {
           </h1>
           <p className="text-sm" style={{ color: 'var(--color-text-secondary)' }}>
             {!statusChecked
-              ? 'Checking your saved setup...'
+              ? t('chat.setup.checking')
               : status?.source === 'custom'
-                ? 'Connecting to your AI server...'
-                : 'Setting up your local AI...'}
+                ? t('chat.setup.connecting')
+                : t('chat.setup.settingUp')}
           </p>
         </div>
 
@@ -184,22 +187,22 @@ export function SetupScreen({ onReady }: { onReady: () => void }) {
         <div className="flex flex-col gap-2 mb-8">
           {(status?.source === 'custom'
             ? [
-                { key: 'ollama_ready' as const, label: 'Inference Engine', icon: Cpu, detail: 'Connecting to your server...' },
-                { key: 'model_ready' as const, label: 'Endpoint', icon: Database, detail: 'Checking endpoint...' },
-                { key: 'server_ready' as const, label: 'API Server', icon: Server, detail: 'Starting server...' },
+                { key: 'ollama_ready' as const, label: 'chat.setup.stepEngine' as const, icon: Cpu, detail: 'chat.setup.stepEngineCustomDetail' as const },
+                { key: 'model_ready' as const, label: 'chat.setup.stepEndpoint' as const, icon: Database, detail: 'chat.setup.stepEndpointDetail' as const },
+                { key: 'server_ready' as const, label: 'chat.setup.stepApi' as const, icon: Server, detail: 'chat.setup.stepApiDetail' as const },
               ]
             : STEPS
           ).map((step) => (
             <StepRow
               key={step.key}
               icon={step.icon}
-              label={step.label}
+              label={t(step.label)}
               done={status?.[step.key] ?? false}
               active={activeStep === step.key}
               detail={
                 activeStep === step.key && status?.detail
                   ? status.detail
-                  : step.detail
+                  : t(step.detail)
               }
             />
           ))}
