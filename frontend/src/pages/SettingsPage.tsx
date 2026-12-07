@@ -38,6 +38,7 @@ import {
 } from '../lib/api';
 import { isAutoUpdateDisabled, setAutoUpdateDisabled } from '../components/Desktop/UpdateChecker';
 import { LanguageSwitcher } from '../components/LanguageSwitcher';
+import { PasskeySettings } from '../components/PasskeySettings';
 import { useT, type TKey } from '../i18n';
 
 const CLOUD_KEY_STATUS_CHANGED = 'openjarvis-cloud-key-status-changed';
@@ -599,6 +600,10 @@ export function SettingsPage() {
           </Section>
 
           {/* Inference source */}
+          <Section title={t('auth.settings.title')}>
+            <PasskeySettings />
+          </Section>
+
           <Section title={t('settings.source.title')}>
             <SettingRow label={t('settings.source.label')} description={t('settings.source.description')}>
               <select

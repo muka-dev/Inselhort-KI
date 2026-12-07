@@ -24,6 +24,7 @@ from openjarvis.server.comparison import comparison_router
 from openjarvis.server.connectors_router import create_connectors_router
 from openjarvis.server.dashboard import dashboard_router
 from openjarvis.server.digest_routes import create_digest_router
+from openjarvis.server.passkey_routes import router as passkey_router
 from openjarvis.server.research_router import router as research_router
 from openjarvis.server.routes import router
 from openjarvis.server.setup_wizard_routes import router as setup_wizard_router
@@ -318,6 +319,14 @@ def create_app(
     # Exposed so WebSocket handlers can authenticate the handshake (the HTTP
     # AuthMiddleware never sees WS upgrade requests). Empty = auth disabled.
     app.state.api_key = api_key
+    # Passkey login (WebAuthn). Stays disabled until INSELHORT_PASSKEY_ORIGIN is set.
+    from openjarvis.core.config import DEFAULT_CONFIG_DIR
+    from openjarvis.server.passkey_auth import PasskeyAuth, PasskeyStore
+
+    app.state.passkeys = PasskeyAuth(
+        PasskeyStore(DEFAULT_CONFIG_DIR / "passkeys.json"),
+        origin=os.environ.get("INSELHORT_PASSKEY_ORIGIN", ""),
+    )
 
     @app.on_event("shutdown")
     async def _shutdown_managed_runtime() -> None:
@@ -482,6 +491,7 @@ def create_app(
     app.include_router(create_digest_router())
     app.include_router(upload_router)
     app.include_router(setup_wizard_router)
+    app.include_router(passkey_router)
     app.include_router(research_router)
     app.include_router(analytics_router)
     include_all_routes(app)
@@ -509,7 +519,9 @@ def create_app(
         try:
             from openjarvis.server.auth_middleware import AuthMiddleware
 
-            app.add_middleware(AuthMiddleware, api_key=api_key)
+            app.add_middleware(
+                AuthMiddleware, api_key=api_key, passkeys=app.state.passkeys
+            )
         except Exception as exc:
             logger.debug("Auth middleware init skipped: %s", exc)
 

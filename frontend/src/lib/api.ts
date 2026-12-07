@@ -83,6 +83,11 @@ export const getBase = (): string => {
 // same settings blob as the API URL, with an optional build-time env override.
 // Returns '' when unset, so a keyless local server keeps working unchanged.
 export const getApiKey = (): string => {
+  // A passkey session wins over a pasted key (see lib/passkey-api.ts).
+  try {
+    const session = localStorage.getItem('inselhort-session');
+    if (session) return session;
+  } catch {}
   try {
     const raw = localStorage.getItem('openjarvis-settings');
     if (raw) {

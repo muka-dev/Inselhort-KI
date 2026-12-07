@@ -830,10 +830,15 @@ async def websocket_chat_stream(websocket: WebSocket):
         {"type": "done",  "content": "..."}   -- final assembled response
         {"type": "error", "detail": "..."}    -- on failure
     """
-    from openjarvis.server.auth_middleware import authenticate_websocket
+    from openjarvis.server.auth_middleware import (
+        authenticate_websocket,
+        passkey_session_check,
+    )
 
     expected_key = getattr(websocket.app.state, "api_key", "")
-    authorized, subprotocol = authenticate_websocket(websocket, expected_key)
+    authorized, subprotocol = authenticate_websocket(
+        websocket, expected_key, session_valid=passkey_session_check(websocket)
+    )
     if not authorized:
         # Closing before accept rejects the HTTP upgrade request.
         await websocket.close(code=1008)
