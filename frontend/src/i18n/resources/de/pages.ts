@@ -52,6 +52,7 @@ export default {
   'pages.setup.done.modelLater': ' (wird bei der ersten Nutzung geladen)',
   'pages.setup.done.memory': 'Gedächtnis: {name}',
   'pages.setup.done.memoryDefault': 'Standard',
+  'pages.setup.done.address': 'Adresse für Ihr Team: {url}',
   'pages.setup.done.open': 'Assistenten öffnen',
   'pages.dashboard.title': 'Systemübersicht',
   'pages.dashboard.intro': 'Live-Telemetrie der lokalen Inferenz-Engine – Stromverbrauch, Token-Durchsatz und Kostenersparnis gegenüber Cloud-APIs.',

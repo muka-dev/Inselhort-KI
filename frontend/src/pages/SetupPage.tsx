@@ -412,6 +412,7 @@ export function SetupPage() {
             <div className="text-sm mb-8 flex flex-col gap-1" style={{ color: 'var(--color-text-secondary)' }}>
               <span>{t('pages.setup.done.model', { name: chosen?.family ?? t('pages.setup.done.modelDefault') })}{modelReady ? '' : t('pages.setup.done.modelLater')}</span>
               <span>{t('pages.setup.done.memory', { name: backends.find((b) => b.id === backend)?.label ?? t('pages.setup.done.memoryDefault') })}</span>
+              <span>{t('pages.setup.done.address', { url: window.location.origin })}</span>
             </div>
             <Primary onClick={finish} disabled={saving}>
               {saving ? <Loader2 size={16} className="animate-spin" /> : null} {t('pages.setup.done.open')} <ArrowRight size={16} />
