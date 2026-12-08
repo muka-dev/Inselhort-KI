@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import uuid
+
 import pytest
 
 rank_bm25 = pytest.importorskip("rank_bm25")
@@ -34,7 +36,8 @@ def test_store_returns_id():
     backend = _make_backend()
     doc_id = backend.store("hello world")
     assert isinstance(doc_id, str)
-    assert len(doc_id) == 32  # hex UUID
+    # UUID-Text wie bei den anderen Backends (SQLite: str(uuid4()))
+    assert uuid.UUID(doc_id)
 
 
 # -- retrieve ---------------------------------------------------------------
