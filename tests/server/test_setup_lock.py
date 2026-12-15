@@ -45,3 +45,28 @@ def test_setup_pull_requires_confirmation():
     app.include_router(wiz.router)
     r = TestClient(app).post("/v1/setup/pull", json={"model": "qwen3.5:4b"})
     assert r.status_code == 403
+
+
+def test_scan_finds_complete_model_and_orphan_blobs(tmp_path):
+    import hashlib
+
+    blob = b"weights"
+    d = hashlib.sha256(blob).hexdigest()
+    (tmp_path / "blobs").mkdir()
+    (tmp_path / "blobs" / f"sha256-{d}").write_bytes(blob)
+    (tmp_path / "blobs" / ("sha256-" + "0" * 64)).write_bytes(b"abandoned")
+    mdir = tmp_path / "manifests" / "registry.ollama.ai" / "library" / "qwen3.5"
+    mdir.mkdir(parents=True)
+    (mdir / "2b").write_text(
+        json.dumps({"layers": [{"digest": f"sha256:{d}"}]})
+    )
+    res = wiz._scan_ollama_dir(tmp_path)
+    assert res["models"] == [{"name": "qwen3.5:2b", "complete": True}]
+    assert res["orphan_bytes"] == len(b"abandoned")
+
+
+def test_local_dirs_prefer_env_and_dedupe(tmp_path, monkeypatch):
+    monkeypatch.setenv("OLLAMA_MODELS", str(tmp_path))
+    monkeypatch.setattr(wiz.Path, "home", lambda: tmp_path)
+    dirs = wiz._local_model_dirs()
+    assert dirs == [tmp_path]
