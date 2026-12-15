@@ -2529,6 +2529,8 @@ async fn pull_ollama_model(model_name: String) -> Result<serde_json::Value, Stri
 /// Delete a model from Ollama.
 #[tauri::command]
 async fn delete_ollama_model(model_name: String) -> Result<serde_json::Value, String> {
+    // Beta: installed models are kept. Deleting is disabled in the app.
+    Err(format!("Deleting {} is disabled in the beta.", model_name))?;
     let url = format!("http://127.0.0.1:{}/api/delete", OLLAMA_PORT);
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(30))

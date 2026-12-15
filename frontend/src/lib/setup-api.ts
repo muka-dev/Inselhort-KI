@@ -111,7 +111,7 @@ export async function pullWizardModel(
   const res = await apiFetch('/v1/setup/pull', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ model }),
+    body: JSON.stringify({ model, confirmed: true }), // Klick auf „Download“ ist die Freigabe
     signal,
   });
   if (!res.ok || !res.body) {

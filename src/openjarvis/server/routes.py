@@ -1261,6 +1261,11 @@ async def pull_model(request: Request):
     model_name = body.get("model", "").strip()
     if not model_name:
         raise HTTPException(status_code=400, detail="'model' field is required")
+    if body.get("confirmed") is not True:
+        raise HTTPException(
+            status_code=403,
+            detail="Downloads need your explicit confirmation (confirmed: true).",
+        )
 
     engine = request.app.state.engine
     engine_name = getattr(request.app.state, "engine_name", "")
@@ -1295,7 +1300,11 @@ async def pull_model(request: Request):
 
 @router.delete("/v1/models/{model_name:path}")
 async def delete_model(model_name: str, request: Request):
-    """Delete a model from Ollama."""
+    """Delete a model from Ollama. Blocked in the beta: models are kept."""
+    raise HTTPException(
+        status_code=403,
+        detail="Model deletion is disabled in the beta. Installed models are kept.",
+    )
     engine = request.app.state.engine
     engine_name = getattr(request.app.state, "engine_name", "")
     ollama_engine = _find_ollama_engine(engine)

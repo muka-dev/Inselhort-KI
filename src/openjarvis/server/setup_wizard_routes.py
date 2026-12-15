@@ -139,9 +139,23 @@ def _ollama_host(request: Request) -> str:
     return getattr(ollama or engine, "_host", None) or "http://localhost:11434"
 
 
+def _inference_setup_done() -> bool:
+    """Setup gilt als erledigt, wenn die Desktop-Startkonfiguration ein bestätigtes Modell enthält.
+
+    ``inference.json`` ist die Quelle der Wahrheit für den Desktop-Start (lib.rs);
+    der Marker allein greift nicht, wenn der Assistent vor dem letzten Klick abbricht.
+    """
+    path = Path.home() / ".openjarvis" / "inference.json"
+    try:
+        cfg = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return cfg.get("kind") == "ollama" and cfg.get("confirmed") is True and bool(cfg.get("model"))
+
+
 @router.get("/state")
 async def setup_state() -> Dict[str, Any]:
-    return {"completed": DONE_MARKER.exists()}
+    return {"completed": DONE_MARKER.exists() or _inference_setup_done()}
 
 
 @router.get("/hardware")
@@ -173,6 +187,8 @@ async def setup_pull(request: Request) -> StreamingResponse:
     model = str(body.get("model", "")).strip()
     if not model or not re.fullmatch(r"[A-Za-z0-9._:/-]{1,80}", model):
         raise HTTPException(status_code=400, detail="Invalid model selection.")
+    if body.get("confirmed") is not True:
+        raise HTTPException(status_code=403, detail="Download not confirmed.")
     host = _ollama_host(request)
 
     async def events() -> AsyncIterator[str]:
