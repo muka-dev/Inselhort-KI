@@ -8,7 +8,7 @@ import { BrandLogo } from '../components/BrandLogo';
 import { SourcePicker } from '../components/setup/SourcePicker';
 import { SourceConnectFlow } from '../components/setup/SourceConnectFlow';
 import {
-  fetchWizardHardware, fetchWizardModels, fetchWizardBackends, finishSetup,
+  fetchWizardHardware, fetchWizardModels, fetchWizardBackends, finishSetup, type WizardLocalDir,
   pullWizardModel, selectMemoryBackend,
   type WizardHardware, type WizardModel, type WizardBackend, type PullEvent,
 } from '../lib/setup-api';
@@ -123,6 +123,7 @@ export function SetupPage() {
   const [step, setStep] = useState(0);
   const [hw, setHw] = useState<WizardHardware | null>(null);
   const [models, setModels] = useState<WizardModel[]>([]);
+  const [localDirs, setLocalDirs] = useState<WizardLocalDir[]>([]);
   const [backends, setBackends] = useState<WizardBackend[]>([]);
   const [model, setModel] = useState('');
   const [backend, setBackend] = useState('sqlite');
@@ -142,10 +143,14 @@ export function SetupPage() {
       setBackends(b);
       setBackend(b.find((x) => x.selected)?.id ?? 'sqlite');
     });
-    fetchWizardModels().then((m) => {
-      setModels(m);
-      const rec = m.find((x) => x.recommended) ?? m[0];
-      if (rec) setModel(rec.id);
+    fetchWizardModels().then(({ options, local }) => {
+      setModels(options);
+      setLocalDirs(local);
+      // Vorhandenes Modell zuerst: dann entfällt der Download.
+      const pick = options.find((x) => x.recommended && x.installed)
+        ?? options.find((x) => x.installed)
+        ?? options.find((x) => x.recommended) ?? options[0];
+      if (pick) setModel(pick.id);
     }).catch(() => {});
     return () => abortRef.current?.abort();
   }, []);
@@ -265,6 +270,18 @@ export function SetupPage() {
             <p className="text-sm mb-5" style={{ color: 'var(--color-text-secondary)' }}>
               The model is downloaded once. After that it runs fully offline.
             </p>
+            {localDirs.length > 0 && (
+              <div className="text-xs mb-4 flex flex-col gap-1" style={{ color: 'var(--color-text-secondary)' }}>
+                <span className="font-semibold" style={{ color: 'var(--color-text)' }}>Found on this box:</span>
+                {localDirs.map((d) => (
+                  <div key={d.dir}>
+                    <span className="font-mono">{d.dir}</span>
+                    {d.models.length === 0 ? ' · no models' : ` · ${d.models.map((m) => `${m.name}${m.complete ? '' : ' (incomplete)'}`).join(', ')}`}
+                    {d.orphan_bytes > 0 ? ` · ${Math.round(d.orphan_bytes / 1e6)} MB unused leftovers` : ''}
+                  </div>
+                ))}
+              </div>
+            )}
             {models.length === 0 ? (
               <div className="flex items-center gap-2 text-sm" style={{ color: 'var(--color-text-secondary)' }}>
                 <Loader2 size={16} className="animate-spin" /> Loading suggestions...

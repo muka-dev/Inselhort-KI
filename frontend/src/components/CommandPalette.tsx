@@ -180,6 +180,7 @@ export function CommandPalette() {
   };
 
   const handlePull = async (modelId: string) => {
+    if (!window.confirm(`Download ${modelId} now? This uses storage and bandwidth.`)) return;
     setPulling(modelId);
     setPullError(null);
     try {

@@ -55,8 +55,13 @@ async function getJson<T>(path: string): Promise<T> {
 
 export const fetchSetupState = () => getJson<{ completed: boolean }>('/v1/setup/state');
 export const fetchWizardHardware = () => getJson<WizardHardware>('/v1/setup/hardware');
+export interface WizardLocalDir {
+  dir: string;
+  models: { name: string; complete: boolean }[];
+  orphan_bytes: number;
+}
 export const fetchWizardModels = () =>
-  getJson<{ options: WizardModel[] }>('/v1/setup/models').then((r) => r.options);
+  getJson<{ options: WizardModel[]; local: WizardLocalDir[] }>('/v1/setup/models');
 const SQLITE_ONLY: WizardBackend[] = [
   {
     id: 'sqlite', label: 'Standard (SQLite)', size: 'small', needs_service: false,
@@ -111,7 +116,7 @@ export async function pullWizardModel(
   const res = await apiFetch('/v1/setup/pull', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ model }),
+    body: JSON.stringify({ model, confirmed: true }), // Klick auf „Download“ ist die Freigabe
     signal,
   });
   if (!res.ok || !res.body) {

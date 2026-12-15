@@ -704,11 +704,6 @@ async fn wait_for_jarvis_health(
     }
 }
 
-async fn ollama_has_model(model: &str) -> bool {
-    let models = ollama_model_names().await;
-    matching_installed_model(&models, model).is_some()
-}
-
 fn parse_ollama_model_names(body: &serde_json::Value) -> Vec<String> {
     body.get("models")
         .and_then(|m| m.as_array())
@@ -1130,61 +1125,29 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
         }
 
         let installed_models = ollama_model_names().await;
-        let resolved_model = if let Some(installed) =
-            startup_installed_model(&model, &installed_models)
-        {
-            installed
-        } else {
-            {
+        // Beta: never download automatically at boot. An installed model is
+        // reused; otherwise the user starts the download explicitly (palette
+        // confirmation or setup wizard). Nothing is written to config then.
+        let installed_pick = startup_installed_model(&model, &installed_models);
+        let needs_download = installed_pick.is_none();
+        let resolved_model = match installed_pick {
+            Some(installed) => installed,
+            None => {
                 let mut s = status.lock().await;
-                s.detail = format!("Downloading {}... (this may take a minute)", model);
-            }
-            match pull_model(&model).await {
-                Ok(()) => model.clone(),
-                Err(e) => {
-                    eprintln!("Warning: failed to pull {}: {}", model, e);
-
-                    // If a local model appeared while pulling, use it instead of
-                    // making startup depend on another network pull.
-                    if let Some(installed) = preferred_installed_model(&ollama_model_names().await)
-                    {
-                        installed
-                    } else if ollama_has_model(FALLBACK_MODEL).await {
-                        FALLBACK_MODEL.to_string()
-                    } else {
-                        {
-                            let mut s = status.lock().await;
-                            s.detail = format!("Downloading {}...", FALLBACK_MODEL);
-                        }
-                        if let Err(e2) = pull_model(FALLBACK_MODEL).await {
-                            if let Some(installed) =
-                                preferred_installed_model(&ollama_model_names().await)
-                            {
-                                installed
-                            } else {
-                                let mut s = status.lock().await;
-                                s.error = Some(format!("Failed to download model: {}", e2));
-                                return;
-                            }
-                        } else {
-                            FALLBACK_MODEL.to_string()
-                        }
-                    }
-                }
+                s.detail = format!(
+                    "{} is not installed. Download it explicitly in setup to use it.",
+                    model
+                );
+                model.clone()
             }
         };
-
-        if resolved_model != model {
-            let mut s = status.lock().await;
-            s.detail = format!("Using installed model {}.", resolved_model);
-        }
 
         serve_model_override = Some(resolved_model.clone());
 
         // Persist only first-run/default resolution. If the user explicitly
         // configured a model, do not overwrite that choice with a temporary
         // fallback selected just to keep startup nonfatal.
-        if should_persist_resolved_model(&cfg) {
+        if !needs_download && should_persist_resolved_model(&cfg) {
             let mut persisted = cfg.clone();
             persisted.model = Some(resolved_model);
             if write_inference_config(&persisted).is_ok() {
@@ -2529,6 +2492,8 @@ async fn pull_ollama_model(model_name: String) -> Result<serde_json::Value, Stri
 /// Delete a model from Ollama.
 #[tauri::command]
 async fn delete_ollama_model(model_name: String) -> Result<serde_json::Value, String> {
+    // Beta: installed models are kept. Deleting is disabled in the app.
+    Err(format!("Deleting {} is disabled in the beta.", model_name))?;
     let url = format!("http://127.0.0.1:{}/api/delete", OLLAMA_PORT);
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(30))

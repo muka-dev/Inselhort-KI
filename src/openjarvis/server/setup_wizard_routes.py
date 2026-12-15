@@ -106,6 +106,22 @@ def build_model_options(
             "desc": "European alternative, lean and fast.",
         },
     ]
+    # Bereits lokal installierte Qwen-/Mistral-Modelle anbieten, damit kein Download nötig ist.
+    listed = {o["id"] for o in options}
+    for name in installed:
+        low = name.lower()
+        if name in listed or not any(k in low for k in ("qwen", "mistral")):
+            continue
+        if "embed" in low:
+            continue
+        options.append({
+            "id": name,
+            "family": "Qwen" if "qwen" in low else "Mistral",
+            "origin": "Already on this box",
+            "recommended": False,
+            "size_gb": 0.0,
+            "desc": "Already on this box. No download needed.",
+        })
     for o in options:
         o["fits"] = o["size_gb"] * 1.3 <= max(usable_gb, 0.1) or usable_gb == 0
         o["installed"] = o["id"] in installed
@@ -139,9 +155,84 @@ def _ollama_host(request: Request) -> str:
     return getattr(ollama or engine, "_host", None) or "http://localhost:11434"
 
 
+def _scan_ollama_dir(models_dir: Path) -> Dict[str, Any]:
+    """Liest Ollama-Manifeste eines Modellordners: vollständige Modelle und verwaiste Blobs."""
+    import os
+
+    manifests = models_dir / "manifests"
+    blobs = models_dir / "blobs"
+    models: List[Dict[str, Any]] = []
+    referenced: set = set()
+    if not manifests.is_dir():
+        return {"dir": str(models_dir), "models": [], "orphan_bytes": 0}
+    for mf in manifests.rglob("*"):
+        if not mf.is_file():
+            continue
+        parts = mf.relative_to(manifests).parts  # host/namespace/name/tag
+        if len(parts) < 3:
+            continue
+        ns, name, tag = parts[-3], parts[-2], parts[-1]
+        model = f"{name}:{tag}" if ns == "library" else f"{ns}/{name}:{tag}"
+        try:
+            layers = json.loads(mf.read_text(encoding="utf-8")).get("layers", [])
+        except (OSError, ValueError):
+            continue
+        digests = [
+            layer["digest"].replace(":", "-")
+            for layer in layers
+            if isinstance(layer, dict) and "digest" in layer
+        ]
+        referenced.update(digests)
+        complete = bool(digests) and all((blobs / d).is_file() for d in digests)
+        models.append({"name": model, "complete": complete})
+    orphan = 0
+    if blobs.is_dir():
+        for b in blobs.iterdir():
+            if b.is_file() and b.name not in referenced:
+                orphan += os.path.getsize(b)
+    return {"dir": str(models_dir), "models": models, "orphan_bytes": orphan}
+
+
+def _local_model_dirs() -> List[Path]:
+    """Bekannte Ollama-Modellordner, ohne Doppelungen."""
+    import os
+
+    cands = [
+        os.environ.get("OLLAMA_MODELS", ""),
+        str(Path.home() / ".ollama" / "models"),
+        str(Path.home() / ".openjarvis" / "models"),
+    ]
+    seen: List[Path] = []
+    for c in cands:
+        if not c:
+            continue
+        p = Path(c).expanduser()
+        if p.is_dir() and p not in seen:
+            seen.append(p)
+    return seen
+
+
+def scan_local_models() -> List[Dict[str, Any]]:
+    return [_scan_ollama_dir(d) for d in _local_model_dirs()]
+
+
+def _inference_setup_done() -> bool:
+    """Setup gilt als erledigt, wenn die Desktop-Startkonfiguration ein bestätigtes Modell enthält.
+
+    ``inference.json`` ist die Quelle der Wahrheit für den Desktop-Start (lib.rs);
+    der Marker allein greift nicht, wenn der Assistent vor dem letzten Klick abbricht.
+    """
+    path = Path.home() / ".openjarvis" / "inference.json"
+    try:
+        cfg = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return cfg.get("kind") == "ollama" and cfg.get("confirmed") is True and bool(cfg.get("model"))
+
+
 @router.get("/state")
 async def setup_state() -> Dict[str, Any]:
-    return {"completed": DONE_MARKER.exists()}
+    return {"completed": DONE_MARKER.exists() or _inference_setup_done()}
 
 
 @router.get("/hardware")
@@ -161,7 +252,10 @@ async def setup_models(request: Request) -> Dict[str, Any]:
             installed = [x.get("name", "") for x in r.json().get("models", [])]
     except Exception:
         pass
-    return {"options": build_model_options(hw["usable_model_gb"], installed)}
+    return {
+        "options": build_model_options(hw["usable_model_gb"], installed),
+        "local": scan_local_models(),
+    }
 
 
 @router.post("/pull")
@@ -173,6 +267,8 @@ async def setup_pull(request: Request) -> StreamingResponse:
     model = str(body.get("model", "")).strip()
     if not model or not re.fullmatch(r"[A-Za-z0-9._:/-]{1,80}", model):
         raise HTTPException(status_code=400, detail="Invalid model selection.")
+    if body.get("confirmed") is not True:
+        raise HTTPException(status_code=403, detail="Download not confirmed.")
     host = _ollama_host(request)
 
     async def events() -> AsyncIterator[str]:
