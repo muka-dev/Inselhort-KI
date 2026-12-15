@@ -55,8 +55,13 @@ async function getJson<T>(path: string): Promise<T> {
 
 export const fetchSetupState = () => getJson<{ completed: boolean }>('/v1/setup/state');
 export const fetchWizardHardware = () => getJson<WizardHardware>('/v1/setup/hardware');
+export interface WizardLocalDir {
+  dir: string;
+  models: { name: string; complete: boolean }[];
+  orphan_bytes: number;
+}
 export const fetchWizardModels = () =>
-  getJson<{ options: WizardModel[] }>('/v1/setup/models').then((r) => r.options);
+  getJson<{ options: WizardModel[]; local: WizardLocalDir[] }>('/v1/setup/models');
 const SQLITE_ONLY: WizardBackend[] = [
   {
     id: 'sqlite', label: 'Standard (SQLite)', size: 'small', needs_service: false,

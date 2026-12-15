@@ -106,6 +106,22 @@ def build_model_options(
             "desc": "European alternative, lean and fast.",
         },
     ]
+    # Bereits lokal installierte Qwen-/Mistral-Modelle anbieten, damit kein Download nötig ist.
+    listed = {o["id"] for o in options}
+    for name in installed:
+        low = name.lower()
+        if name in listed or not any(k in low for k in ("qwen", "mistral")):
+            continue
+        if "embed" in low:
+            continue
+        options.append({
+            "id": name,
+            "family": "Qwen" if "qwen" in low else "Mistral",
+            "origin": "Already on this box",
+            "recommended": False,
+            "size_gb": 0.0,
+            "desc": "Already on this box. No download needed.",
+        })
     for o in options:
         o["fits"] = o["size_gb"] * 1.3 <= max(usable_gb, 0.1) or usable_gb == 0
         o["installed"] = o["id"] in installed

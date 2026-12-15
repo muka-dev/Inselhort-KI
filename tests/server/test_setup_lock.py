@@ -70,3 +70,9 @@ def test_local_dirs_prefer_env_and_dedupe(tmp_path, monkeypatch):
     monkeypatch.setattr(wiz.Path, "home", lambda: tmp_path)
     dirs = wiz._local_model_dirs()
     assert dirs == [tmp_path]
+
+
+def test_installed_local_model_is_offered_without_download():
+    opts = wiz.build_model_options(16.0, ["qwen3.5:2b"])
+    hit = [o for o in opts if o["id"] == "qwen3.5:2b"]
+    assert hit and hit[0]["installed"] is True
