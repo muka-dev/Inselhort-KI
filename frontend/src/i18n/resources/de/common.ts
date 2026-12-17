@@ -23,4 +23,7 @@ export default {
   'common.err.memoryStart': 'Der Speicher konnte nicht gestartet werden.',
   'common.err.download': 'Der Download konnte nicht gestartet werden. Bitte versuchen Sie es erneut.',
   'common.err.copyTitle': 'Kopieren',
+  'common.lang.onRequest': 'auf Anfrage',
+  'common.lang.requested': 'Anfrage vorgemerkt. Das Sprachpaket wird bereitgestellt, sobald die Box online ist.',
+  'common.lang.queued': 'vorgemerkt',
 } as const;
