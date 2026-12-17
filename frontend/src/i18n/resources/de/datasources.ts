@@ -100,7 +100,7 @@ export default {
   'datasources.page.title': 'Datenquellen & Gedächtnis',
   'datasources.page.title_cloud': 'Datenquellen, Kanäle & Gedächtnis',
   'datasources.picker.category.communication': 'Kommunikation',
-  'datasources.picker.category.documents': 'Dokumente',
+  'datasources.picker.category.documents': 'Akten und Dokumente',
   'datasources.picker.category.pim': 'Persönliche Daten',
   'datasources.picker.connect.one': '{count} Datenquelle verbinden',
   'datasources.picker.connect.other': '{count} Datenquellen verbinden',
