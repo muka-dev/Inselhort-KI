@@ -1,4 +1,5 @@
 import { apiFetch } from './api';
+import { t } from '../i18n';
 
 /** Load one audio source and return ownership-aware, idempotent cleanup. */
 export function loadAudioSource(
@@ -24,7 +25,7 @@ export function loadAudioSource(
     })
     .catch((error) => {
       if (active && !controller.signal.aborted) {
-        onError(error instanceof Error ? error.message : 'Failed to load audio');
+        onError(error instanceof Error ? error.message : t('common.err.audioLoad'));
       }
     });
   return () => {

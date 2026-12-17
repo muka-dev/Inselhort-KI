@@ -19,5 +19,11 @@ const en: Record<keyof typeof deCommon, string> = {
   'common.language': 'Language',
   'common.skip': 'Skip',
   'common.refresh': 'Refresh',
+  'common.err.transcription': 'Transcription failed',
+  'common.err.audioLoad': 'Failed to load audio',
+  'common.err.speech': 'Speech synthesis failed',
+  'common.err.memoryStart': 'This memory could not be started.',
+  'common.err.download': 'The download could not be started. Please try again.',
+  'common.err.copyTitle': 'Copy',
 };
 export default en;

@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { synthesizeSpeech, fetchTtsHealth } from './api';
 import { toSpeakableText } from './message-text';
+import { t } from '../i18n';
 
 export type TtsState = 'idle' | 'loading' | 'speaking';
 
@@ -141,7 +142,7 @@ export const useTtsStore = create<TtsStore>((set, get) => ({
       set({
         state: 'idle',
         speakingId: null,
-        error: err instanceof Error ? err.message : 'Speech synthesis failed',
+        error: err instanceof Error ? err.message : t('common.err.speech'),
         errorId: id,
       });
     }

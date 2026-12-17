@@ -17,4 +17,10 @@ export default {
   'common.language': 'Sprache',
   'common.skip': 'Überspringen',
   'common.refresh': 'Aktualisieren',
+  'common.err.transcription': 'Transkription fehlgeschlagen',
+  'common.err.audioLoad': 'Audio konnte nicht geladen werden',
+  'common.err.speech': 'Sprachausgabe fehlgeschlagen',
+  'common.err.memoryStart': 'Der Speicher konnte nicht gestartet werden.',
+  'common.err.download': 'Der Download konnte nicht gestartet werden. Bitte versuchen Sie es erneut.',
+  'common.err.copyTitle': 'Kopieren',
 } as const;

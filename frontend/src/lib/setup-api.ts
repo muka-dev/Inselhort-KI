@@ -1,4 +1,5 @@
 import { apiFetch } from './api';
+import { t } from '../i18n';
 
 // inselhort: API for the first-run setup wizard (/setup).
 
@@ -70,7 +71,7 @@ export const fetchWizardModels = () =>
 const SQLITE_ONLY: WizardBackend[] = [
   {
     id: 'sqlite', label: 'Standard (SQLite)', size: 'small', needs_service: false,
-    description: 'One file, no maintenance. Ideal for small and mid-sized firms.',
+    description: t('pages.setup.sqliteDesc'),
     installed: true, selected: true, status: 'ready', options: [],
   },
 ];
@@ -99,7 +100,7 @@ export async function selectMemoryBackend(
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error(typeof err.detail === 'string' ? err.detail : 'This memory could not be started.');
+    throw new Error(typeof err.detail === 'string' ? err.detail : t('common.err.memoryStart'));
   }
 }
 
@@ -125,7 +126,7 @@ export async function pullWizardModel(
     signal,
   });
   if (!res.ok || !res.body) {
-    onEvent({ error: 'The download could not be started. Please try again.' });
+    onEvent({ error: t('common.err.download') });
     return;
   }
   const reader = res.body.getReader();
