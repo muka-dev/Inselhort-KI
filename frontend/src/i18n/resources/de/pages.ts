@@ -103,12 +103,7 @@ export default {
   'pages.start.kbPanel': 'Systempanel',
   'pages.start.kbNew': 'Neue Unterhaltung',
   'pages.start.desktopLead': 'Ihre lokale KI ist bereit. Alles läuft auf diesem Gerät, und keine Daten verlassen den Rechner.',
-  'pages.start.desktopCard': 'Desktop-App',
-  'pages.start.desktopCardDesc': 'Ein Klick zur Installation. Enthält Ollama und den Server, keine Einrichtung nötig.',
-  'pages.start.download': 'Herunterladen für',
-  'pages.start.or': 'oder',
   'pages.start.sysReq': 'Systemanforderungen',
-  'pages.start.reqDesktop': 'Keine Voraussetzungen, alles ist enthalten',
   'pages.start.reqMemory': 'Arbeitsspeicher',
   'pages.start.reqMemoryDesc': '8 GB+ RAM empfohlen',
 } as const;

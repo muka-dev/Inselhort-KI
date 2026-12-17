@@ -24,6 +24,8 @@ const en: Record<keyof typeof deCommon, string> = {
   'common.err.speech': 'Speech synthesis failed',
   'common.err.memoryStart': 'This memory could not be started.',
   'common.err.download': 'The download could not be started. Please try again.',
-  'common.err.copyTitle': 'Copy',
+  'common.lang.onRequest': 'on request',
+  'common.lang.requested': 'Request saved. The language pack will be provided once the box is online.',
+  'common.lang.queued': 'requested',
 };
 export default en;

@@ -100,7 +100,7 @@ export default {
   'datasources.page.title': 'Data Sources & Memory',
   'datasources.page.title_cloud': 'Data Sources, Channels & Memory',
   'datasources.picker.category.communication': 'Communication',
-  'datasources.picker.category.documents': 'Documents',
+  'datasources.picker.category.documents': 'Case files and documents',
   'datasources.picker.category.pim': 'Personal Info',
   'datasources.picker.connect.one': 'Connect {count} source',
   'datasources.picker.connect.other': 'Connect {count} sources',
