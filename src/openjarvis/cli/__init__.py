@@ -120,6 +120,7 @@ if not _DATA_BOUNDARY_BOOTSTRAP:
     from openjarvis.cli.memory_cmd import memory
     from openjarvis.cli.mine_cmd import mine
     from openjarvis.cli.model import model
+    from openjarvis.cli.nda_cmd import nda
     from openjarvis.cli.operators_cmd import operators
     from openjarvis.cli.optimize_cmd import optimize_group
     from openjarvis.cli.pearl_cmd import pearl
@@ -139,6 +140,7 @@ if not _DATA_BOUNDARY_BOOTSTRAP:
     cli.add_command(chat, "chat")
     cli.add_command(serve, "serve")
     cli.add_command(model, "model")
+    cli.add_command(nda, "nda")
     cli.add_command(memory, "memory")
     cli.add_command(mine, "mine")
     cli.add_command(pearl, "pearl")
