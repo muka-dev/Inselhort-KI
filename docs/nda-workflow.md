@@ -6,10 +6,16 @@ außer dem lokalen Ollama-Ziel (localhost oder privates LAN). Dateinamen erschei
 
 ## Aufruf
 
+Im Box-Image (Docker) ist der Befehl `jarvis nda` enthalten. Der Ollama-Dienst läuft im internen Netz,
+der Standard-URL ist deshalb per Umgebungsvariable zu setzen, z. B. `INSELHORT_OLLAMA_URL=http://ollama:11434`.
+
 ```bash
-python -m openjarvis.nda ~/NDA/verkaeufer-1 --out ~/NDA/ergebnis.md --blocklist ~/NDA/blockliste.txt
+jarvis nda /data/nda/verkaeufer-1 --out /data/nda/ergebnis.md --blocklist /data/nda/blockliste.txt
 ```
 
+Außerhalb des Containers: `python -m openjarvis.nda ...` mit denselben Argumenten.
+
+Erlaubte Ziele: localhost, private IP-Adressen und Einzelnamen ohne Punkt (Docker-Dienstname). Alles andere wird abgelehnt.
 Optionen per Umgebungsvariable: `INSELHORT_OLLAMA_URL` (Standard `http://localhost:11434`),
 `INSELHORT_NDA_MODEL` (Standard `qwen2.5:7b`), `INSELHORT_NDA_CTX` (Standard `16384`, sonst kürzt Ollama den Prompt still).
 

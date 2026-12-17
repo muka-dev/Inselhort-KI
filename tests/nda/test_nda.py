@@ -130,6 +130,7 @@ def test_analyze_fails_closed_when_recheck_finds_something(tmp_path: Path, monke
 def test_local_only_endpoint():
     _require_local("http://localhost:11434")
     _require_local("http://192.168.1.20:11434")
+    _require_local("http://ollama:11434")  # Docker-Dienstname im internen Netz
     with pytest.raises(ValueError):
         _require_local("https://api.example.com")
     with pytest.raises(ValueError):

@@ -70,8 +70,9 @@ def build_prompt(docs: Iterable[Doc]) -> str:
 
 
 def _require_local(url: str) -> None:
+    """Erlaubt localhost, private IPs und Einzelnamen ohne Punkt (Docker-Dienstname, z. B. ollama)."""
     host = urlparse(url).hostname or ""
-    if host == "localhost":
+    if host == "localhost" or ("." not in host and host):
         return
     try:
         ip = ipaddress.ip_address(host)
