@@ -103,12 +103,7 @@ export default {
   'pages.start.kbPanel': 'System panel',
   'pages.start.kbNew': 'New chat',
   'pages.start.desktopLead': 'Your local AI is ready. Everything runs on this device, and no data leaves the computer.',
-  'pages.start.desktopCard': 'Desktop App',
-  'pages.start.desktopCardDesc': 'One-click install. Bundles Ollama and the server, no setup required.',
-  'pages.start.download': 'Download for',
-  'pages.start.or': 'Or',
   'pages.start.sysReq': 'System requirements',
-  'pages.start.reqDesktop': 'No prerequisites, everything is bundled',
   'pages.start.reqMemory': 'Memory',
   'pages.start.reqMemoryDesc': '8 GB+ RAM recommended',
 } as const;
