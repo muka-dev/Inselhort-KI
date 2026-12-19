@@ -243,7 +243,9 @@ export async function pullModel(modelName: string): Promise<void> {
   const res = await apiFetch(`/v1/models/pull`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ model: modelName }),
+    // confirmed: true = the user's explicit OK. Callers must ask first
+    // (CommandPalette.handlePull uses window.confirm); the backend checks this flag.
+    body: JSON.stringify({ model: modelName, confirmed: true }),
   });
   if (!res.ok) {
     const detail = await res.text().catch(() => res.statusText);
