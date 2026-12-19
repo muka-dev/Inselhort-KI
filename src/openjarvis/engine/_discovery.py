@@ -132,7 +132,10 @@ def discover_engines(config: JarvisConfig) -> List[Tuple[str, InferenceEngine]]:
     # threads collapses that to roughly the slowest single probe. The
     # healthy.sort() below normalizes order, so completion order is
     # irrelevant and the result is identical to the serial version (#263).
-    keys = list(EngineRegistry.keys())
+    from openjarvis.server.cloud_optin import cloud_enabled
+
+    # Cloud engine stays out of discovery until the user opts in.
+    keys = [k for k in EngineRegistry.keys() if k != "cloud" or cloud_enabled()]
 
     def _probe(key: str) -> Tuple[str, InferenceEngine] | None:
         try:

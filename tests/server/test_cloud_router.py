@@ -60,6 +60,7 @@ async def test_stream_cloud_normalizes_openrouter_model_before_forwarding(
     monkeypatch, requested_model, expected_forwarded_model
 ):
     monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+    monkeypatch.setattr(cloud_router, "cloud_enabled", lambda: True)
     captured: dict[str, str] = {}
 
     async def fake_stream_openai(model, messages, temperature, max_tokens, **kwargs):
@@ -140,6 +141,7 @@ async def test_cloud_key_file_is_utf8_with_windows_default_encoding(
     tmp_path, monkeypatch, loader
 ):
     """Both file-loading paths preserve quoted keys under a cp1252 locale."""
+    monkeypatch.setattr("openjarvis.server.routes.cloud_enabled", lambda: True)
     env_file = tmp_path / "cloud-keys.env"
     env_file.write_bytes(
         (

@@ -16,6 +16,7 @@ import httpx
 
 from openjarvis.core.paths import get_config_dir
 from openjarvis.core.types import Message
+from openjarvis.server.cloud_optin import cloud_enabled
 
 # ---------------------------------------------------------------------------
 # Key / provider detection
@@ -94,6 +95,23 @@ def get_provider(model: str) -> str | None:
     if "/" in model:  # openrouter format: "meta-llama/llama-3-8b"
         return "openrouter"
     return None
+
+
+_PROVIDER_KEYS: dict[str, tuple[str, ...]] = {
+    "openai": ("OPENAI_API_KEY",),
+    "anthropic": ("ANTHROPIC_API_KEY",),
+    "google": ("GEMINI_API_KEY", "GOOGLE_API_KEY"),
+    "openrouter": ("OPENROUTER_API_KEY",),
+    "minimax": ("MINIMAX_API_KEY",),
+    "atlascloud": ("ATLASCLOUD_API_KEY",),
+}
+
+
+def has_cloud_key(model: str) -> bool:
+    """Return True if the provider of *model* has an API key configured."""
+    names = _PROVIDER_KEYS.get(get_provider(model) or "", ())
+    keys = _load_keys()
+    return any(keys.get(name) for name in names)
 
 
 def is_cloud_model(model: str) -> bool:
@@ -377,6 +395,10 @@ async def stream_cloud(
     max_tokens: int = 1024,
 ) -> AsyncIterator[str]:
     """Stream tokens from a cloud provider for the given model."""
+    if not cloud_enabled():
+        raise PermissionError(
+            "Cloud-Modelle sind deaktiviert. Aktivierung in den Einstellungen."
+        )
     provider = get_provider(model)
 
     if provider == "openai":

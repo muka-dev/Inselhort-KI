@@ -46,6 +46,22 @@ export async function saveCloudKey(keyName: string, keyValue: string): Promise<v
 let _tauriApiBase: string | null = null;
 
 /** Pre-fetch the API base URL from the Tauri backend (call once at init). */
+// Cloud models are off until the user opts in (server stores the flag).
+export async function fetchCloudOptIn(): Promise<boolean> {
+  const res = await apiFetch('/v1/cloud/optin');
+  if (!res.ok) throw new Error('Failed to read cloud model setting');
+  return (await res.json()).enabled === true;
+}
+
+export async function setCloudOptIn(enabled: boolean): Promise<void> {
+  const res = await apiFetch('/v1/cloud/optin', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ enabled }),
+  });
+  if (!res.ok) throw new Error('Failed to save cloud model setting');
+}
+
 export async function initApiBase(): Promise<void> {
   if (!isTauri()) return;
   try {
