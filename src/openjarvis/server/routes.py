@@ -15,6 +15,7 @@ from fastapi.responses import StreamingResponse
 
 from openjarvis.core.paths import get_config_dir
 from openjarvis.core.types import Message, Role, ToolCall
+from openjarvis.server.cloud_optin import cloud_enabled, set_cloud_enabled
 from openjarvis.server.model_capabilities import is_embed_only_model
 from openjarvis.server.models import (
     ChatCompletionChunk,
@@ -161,6 +162,13 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
     engine = request.app.state.engine
     agent = getattr(request.app.state, "agent", None)
     model = request_body.model
+    if not cloud_enabled() and await asyncio.to_thread(
+        _uses_direct_cloud_router, engine, model
+    ):
+        raise HTTPException(
+            status_code=403,
+            detail="Cloud-Modelle sind deaktiviert. Aktivierung in den Einstellungen.",
+        )
     use_server_agent = (
         agent is not None
         and not request_body.tools
@@ -1199,24 +1207,33 @@ async def _handle_stream(
     )
 
 
-def _is_listable_local_model(engine: Any, model: str, *, known_models: set[str]) -> bool:
-    """Whether *model* belongs in the installed-model picker.
-
-    Direct cloud models (OpenAI, Anthropic, DeepSeek, ...) live in the Cloud
-    Models tab. Listing them here made the picker show models that fail with
-    401 when no working key is configured, so the owning cloud engine is
-    excluded even for IDs that do not match a cloud routing prefix.
-    """
+def _is_cloud_entry(engine: Any, model: str, *, known_models: set[str]) -> bool:
+    """Whether *model* is served by a cloud provider (data leaves the machine)."""
     from openjarvis.server.cloud_router import is_cloud_model
 
     owner = _engine_key_for_model(engine, model)
-    if owner in ("litellm", "nim"):
-        return True
     if owner == "cloud":
+        return True
+    if owner in ("litellm", "nim"):
         return False
-    return not is_cloud_model(model) or _local_engine_advertises(
+    return is_cloud_model(model) and not _local_engine_advertises(
         engine, model, known_models=known_models
     )
+
+
+def _is_listable_local_model(
+    engine: Any, model: str, *, known_models: set[str]
+) -> bool:
+    """Whether *model* belongs in the installed-model picker.
+
+    Cloud models are listed only after the user opts in and a key for their
+    provider is set. Otherwise they would show up and fail with 401.
+    """
+    from openjarvis.server.cloud_router import has_cloud_key
+
+    if _is_cloud_entry(engine, model, known_models=known_models):
+        return cloud_enabled() and has_cloud_key(model)
+    return True
 
 
 @router.get("/v1/models")
@@ -1227,7 +1244,7 @@ async def list_models(request: Request) -> ModelListResponse:
     configured LiteLLM engine remain here because LiteLLM owns their routing
     and may use provider-qualified IDs that resemble OpenRouter IDs.
     """
-    from openjarvis.server.cloud_router import is_cloud_model, list_local_models
+    from openjarvis.server.cloud_router import list_local_models
 
     # Prefer engine.list_models() so mock engines work in tests.
     # Filter out direct-cloud model IDs that may appear via MultiEngine, but
@@ -1248,6 +1265,9 @@ async def list_models(request: Request) -> ModelListResponse:
     # memory/retrieval via the embedder path; putting them in /v1/models made
     # the UI auto-select nomic-embed-text and fail every generation with 400.
     model_ids = [m for m in model_ids if not is_embed_only_model(m)]
+    cloud_ids = {
+        m for m in model_ids if _is_cloud_entry(engine, m, known_models=known_models)
+    }
 
     # Put the server's configured model first. The web UI auto-selects
     # chatModels[0] when it has no stored preference, so without this the
@@ -1262,7 +1282,9 @@ async def list_models(request: Request) -> ModelListResponse:
             ModelObject(
                 id=mid,
                 owned_by=(
-                    _engine_key_for_model(engine, mid)
+                    "cloud"
+                    if mid in cloud_ids
+                    else _engine_key_for_model(engine, mid)
                     if _engine_key_for_model(engine, mid) in ("litellm", "nim")
                     else "openjarvis"
                 ),
@@ -1351,6 +1373,34 @@ async def delete_model(model_name: str, request: Request):
     return {"status": "deleted", "model": model_name}
 
 
+def _detach_cloud_engine(request: Request) -> None:
+    """Remove the cloud engine from a running MultiEngine so it can't be routed to."""
+    from openjarvis.engine.multi import MultiEngine
+
+    outer = request.app.state.engine
+    inner = getattr(outer, "_inner", outer)
+    if isinstance(inner, MultiEngine):
+        inner._engines = [(k, e) for k, e in inner._engines if k != "cloud"]
+        inner._refresh_map()
+
+
+@router.get("/v1/cloud/optin")
+async def get_cloud_optin():
+    """Whether the user has opted in to cloud models (default: off)."""
+    return {"enabled": cloud_enabled()}
+
+
+@router.post("/v1/cloud/optin")
+async def set_cloud_optin(request: Request):
+    """Enable or disable cloud models. Disabling detaches the cloud engine at once."""
+    body = await request.json()
+    enabled = isinstance(body, dict) and body.get("enabled") is True
+    set_cloud_enabled(enabled)
+    if not enabled:
+        _detach_cloud_engine(request)
+    return {"enabled": enabled}
+
+
 @router.post("/v1/cloud/reload")
 async def reload_cloud_engine(request: Request):
     """Hot-reload cloud API keys and (re-)initialize the cloud engine.
@@ -1394,6 +1444,9 @@ async def reload_cloud_engine(request: Request):
                         if len(val) >= 2:
                             val = val[1:-1]
                     os.environ[k.strip()] = val
+
+    if not cloud_enabled():
+        return {"status": "disabled", "message": "Cloud models are switched off"}
 
     # Try to build a fresh CloudEngine.
     try:

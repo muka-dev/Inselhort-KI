@@ -5,6 +5,7 @@ import {
   pullModel,
   deleteModel,
   fetchModels,
+  fetchCloudOptIn,
   preloadModel,
   isTauri,
   getCloudKeyStatus,
@@ -97,6 +98,7 @@ export function CommandPalette() {
   const [apiKeys, setApiKeys] = useState<Record<string, string>>({});
   const [cloudKeyStatus, setCloudKeyStatus] = useState<Record<string, boolean>>({});
   const [cloudKeyError, setCloudKeyError] = useState<string | null>(null);
+  const [cloudOptIn, setCloudOptIn] = useState(false);
   const [savingKey, setSavingKey] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -140,6 +142,10 @@ export function CommandPalette() {
   useEffect(() => {
     void refreshCloudKeyStatus();
   }, [refreshCloudKeyStatus]);
+
+  useEffect(() => {
+    fetchCloudOptIn().then(setCloudOptIn).catch(() => setCloudOptIn(false));
+  }, []);
 
   useEffect(() => {
     setSelectedIdx(0);
@@ -389,6 +395,11 @@ export function CommandPalette() {
                         <div className="text-sm truncate" style={{ color: isActive ? 'var(--color-accent)' : 'var(--color-text)', fontWeight: isActive ? 500 : 400 }}>
                           {model.id}
                         </div>
+                        {model.owned_by === 'cloud' && (
+                          <div className="text-[10px]" style={{ color: 'var(--color-warning, #d97706)' }}>
+                            Cloud · Daten verlassen den Rechner
+                          </div>
+                        )}
                       </div>
                       {isActive && (
                         <span className="text-[10px] px-2 py-0.5 rounded-full" style={{ background: 'var(--color-accent-subtle)', color: 'var(--color-accent)' }}>
@@ -466,6 +477,11 @@ export function CommandPalette() {
           ) : (
             /* ── Cloud Models tab ── */
             <div className="px-4 py-2">
+              {!cloudOptIn && (
+                <div className="text-[11px] mb-3 px-2 py-1.5 rounded-lg" style={{ border: '1px solid var(--color-border)', color: 'var(--color-text)' }}>
+                  Cloud-Modelle sind aus. Aktivierung unter Einstellungen → Models, mit Zustimmung.
+                </div>
+              )}
               <div className="text-[11px] mb-3" style={{ color: 'var(--color-text-tertiary)' }}>
                 {desktopKeyStorage
                   ? 'Add your API keys to use cloud models. Keys are stored in secure desktop storage.'

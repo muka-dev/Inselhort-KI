@@ -29,6 +29,9 @@ import {
   setInferenceSource,
   getCloudKeyStatus,
   saveCloudKey,
+  fetchCloudOptIn,
+  setCloudOptIn,
+  apiFetch,
   fetchToolCredentialStatus,
   saveToolCredentials,
   deleteToolCredential,
@@ -164,6 +167,71 @@ function ApiKeyInput({
       )}
       {saved && <span className="text-[10px]" style={{ color: 'var(--color-success)' }}>Saved</span>}
       {error && <span className="text-[10px]" style={{ color: 'var(--color-error)' }}>{error}</span>}
+    </div>
+  );
+}
+
+// Cloud models send prompts to external providers. Off by default; enabling
+// needs an explicit confirmation and is stored on the server.
+function CloudOptInToggle() {
+  const [enabled, setEnabled] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetchCloudOptIn().then(setEnabled).catch(() => setEnabled(false));
+  }, []);
+
+  const apply = async (next: boolean) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await setCloudOptIn(next);
+      setEnabled(next);
+      setConfirming(false);
+      if (next) {
+        // Build the cloud engine now; ignored if no key is stored yet.
+        await apiFetch('/v1/cloud/reload', { method: 'POST' }).catch(() => undefined);
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Speichern fehlgeschlagen');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="flex flex-col gap-2 w-full">
+      <div className="flex items-center justify-between gap-3">
+        <span className="text-xs" style={{ color: 'var(--color-text)' }}>
+          {enabled ? 'Aktiv: Cloud-Modelle dürfen genutzt werden' : 'Aus: keine Anfragen an Cloud-Anbieter'}
+        </span>
+        <button
+          onClick={() => (enabled ? apply(false) : setConfirming(true))}
+          disabled={busy}
+          className="px-3 py-1 rounded-lg text-xs cursor-pointer"
+          style={{ border: '1px solid var(--color-border)', color: 'var(--color-text)', opacity: busy ? 0.5 : 1 }}
+        >
+          {enabled ? 'Deaktivieren' : 'Aktivieren…'}
+        </button>
+      </div>
+      {confirming && !enabled && (
+        <div className="rounded-lg p-3 text-xs flex flex-col gap-2" style={{ border: '1px solid var(--color-warning, #d97706)', color: 'var(--color-text)' }}>
+          <span>
+            <strong>Daten verlassen den Rechner.</strong> Bei Cloud-Modellen gehen Ihre Eingaben an den gewählten Anbieter. Das ist nicht mehr lokal und nicht offline. Cloud-Modelle sind nur nutzbar, wenn dafür ein API-Key hinterlegt ist.
+          </span>
+          <div className="flex gap-2">
+            <button onClick={() => apply(true)} disabled={busy} className="px-3 py-1 rounded-lg cursor-pointer" style={{ background: 'var(--color-accent)', color: 'var(--color-on-accent)' }}>
+              Verstanden, aktivieren
+            </button>
+            <button onClick={() => setConfirming(false)} className="px-3 py-1 rounded-lg cursor-pointer" style={{ border: '1px solid var(--color-border)', color: 'var(--color-text)' }}>
+              Abbrechen
+            </button>
+          </div>
+        </div>
+      )}
+      {error && <span className="text-xs" style={{ color: 'var(--color-error)' }}>{error}</span>}
     </div>
   );
 }
@@ -645,6 +713,9 @@ export function SettingsPage() {
             <div className="text-xs mt-2 px-1" style={{ color: 'var(--color-text-tertiary)' }}>
               Run <code className="px-1 py-0.5 rounded text-[11px]" style={{ background: 'var(--color-bg-tertiary)' }}>ollama pull &lt;model-name&gt;</code> in your terminal to add more models
             </div>
+            <SettingRow label="Cloud-Modelle" description="Standardmäßig aus. Nur mit Ihrer Zustimmung und einem API-Key nutzbar.">
+              <CloudOptInToggle />
+            </SettingRow>
             <SettingRow label="Cloud providers" description="Green dot means API key is configured">
               <div className="flex flex-wrap gap-3">
                 <CloudProviderStatus label="OpenAI" keyName="OPENAI_API_KEY" />
