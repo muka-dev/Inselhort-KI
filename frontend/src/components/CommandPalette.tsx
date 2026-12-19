@@ -360,7 +360,7 @@ export function CommandPalette() {
             filtered.length === 0 ? (
               <div className="px-4 py-6 text-center text-sm" style={{ color: 'var(--color-text-tertiary)' }}>
                 {models.length === 0
-                  ? 'No models available — switch to "Download" to get started'
+                  ? 'No models found. Is Ollama running? Start it and reopen this list, or switch to "Download"'
                   : 'No matching models'}
               </div>
             ) : (
