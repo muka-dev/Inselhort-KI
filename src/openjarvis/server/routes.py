@@ -1199,6 +1199,26 @@ async def _handle_stream(
     )
 
 
+def _is_listable_local_model(engine: Any, model: str, *, known_models: set[str]) -> bool:
+    """Whether *model* belongs in the installed-model picker.
+
+    Direct cloud models (OpenAI, Anthropic, DeepSeek, ...) live in the Cloud
+    Models tab. Listing them here made the picker show models that fail with
+    401 when no working key is configured, so the owning cloud engine is
+    excluded even for IDs that do not match a cloud routing prefix.
+    """
+    from openjarvis.server.cloud_router import is_cloud_model
+
+    owner = _engine_key_for_model(engine, model)
+    if owner in ("litellm", "nim"):
+        return True
+    if owner == "cloud":
+        return False
+    return not is_cloud_model(model) or _local_engine_advertises(
+        engine, model, known_models=known_models
+    )
+
+
 @router.get("/v1/models")
 async def list_models(request: Request) -> ModelListResponse:
     """List selectable engine models for the installed-model picker.
@@ -1219,9 +1239,7 @@ async def list_models(request: Request) -> ModelListResponse:
     model_ids = [
         m
         for m in all_ids
-        if not is_cloud_model(m)
-        or _engine_key_for_model(engine, m) in ("litellm", "nim")
-        or _local_engine_advertises(engine, m, known_models=known_models)
+        if _is_listable_local_model(engine, m, known_models=known_models)
     ]
     if not model_ids:
         model_ids = await list_local_models()
