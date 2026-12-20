@@ -48,6 +48,59 @@ def _app(engine, engine_name="mock"):
     return create_app(engine, "test-model", engine_name=engine_name)
 
 
+# Delete is disabled in the beta (always 403), so only pulls are host-checked.
+_MODEL_MUTATIONS = (
+    ("POST", "/v1/models/pull", {"model": "qwen3:0.6b", "confirmed": True}),
+)
+
+
+@pytest.mark.parametrize(("method", "path", "body"), _MODEL_MUTATIONS)
+@pytest.mark.parametrize("engine_case", ["wrong-name", "wrong-key", "missing-host"])
+def test_model_management_requires_an_ollama_host(method, path, body, engine_case):
+    from openjarvis.engine.multi import MultiEngine
+
+    engine_name = "ollama"
+    if engine_case == "missing-host":
+        engine = _make_engine(engine_id="ollama")
+    else:
+        engine = _make_engine(engine_id="vllm")
+        engine._host = "http://127.0.0.1:8000"
+        if engine_case == "wrong-key":
+            engine = MultiEngine([("ollama", engine)])
+            engine_name = "multi"
+    client = TestClient(_app(engine, engine_name=engine_name))
+
+    with patch("httpx.AsyncClient") as mock_client:
+        assert client.request(method, path, json=body).status_code == 501
+        mock_client.assert_not_called()
+
+
+@pytest.mark.parametrize(("method", "path", "body"), _MODEL_MUTATIONS)
+def test_wrapped_model_management_keeps_bearer_auth(method, path, body):
+    from openjarvis.engine.multi import MultiEngine
+    from openjarvis.security.guardrails import GuardrailsEngine
+
+    engine = GuardrailsEngine(MultiEngine([("ollama", _make_ollama_engine())]))
+    client = TestClient(create_app(engine, "test-model", api_key="fixture-key"))
+
+    with patch("httpx.AsyncClient") as mock_client:
+        assert client.request(method, path, json=body).status_code == 401
+        invalid = client.request(
+            method, path, json=body, headers={"Authorization": "Bearer wrong-key"}
+        )
+        assert invalid.status_code == 401
+        mock_client.assert_not_called()
+
+        instance = mock_client.return_value.__aenter__.return_value
+        method_name = "post" if method == "POST" else "request"
+        setattr(instance, method_name, AsyncMock(return_value=MagicMock()))
+        allowed = client.request(
+            method, path, json=body, headers={"Authorization": "Bearer fixture-key"}
+        )
+        assert allowed.status_code == 200
+        getattr(instance, method_name).assert_awaited_once()
+
+
 # ---------------------------------------------------------------------------
 # Model pull endpoint
 # ---------------------------------------------------------------------------
