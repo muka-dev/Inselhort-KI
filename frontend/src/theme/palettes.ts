@@ -5,7 +5,7 @@
 // Werte sind WCAG-AA-geprüft (Text 4.5:1, Nicht-Text 3:1). Amber
 // ist nur Fläche mit dunklem Text, nie Textfarbe auf Weiß.
 
-export type PaletteId = 'inselhort';
+export type PaletteId = 'inselhort' | 'bhakta';
 
 export type PaletteMode = 'light' | 'dark';
 
@@ -67,8 +67,66 @@ const inselhortDark: PaletteTokens = {
   'disabled-bg': '#123d48',
 };
 
+// Bhakta Solutions: Farben aus dem Screenshot der Website (Schwarz #0a0a0a,
+// Orange #ff6a00, Weiß). Aus einem Screenshot abgelesen, nicht vom Markenhandbuch.
+// Orange als Text auf Weiß ist zu hell, daher dunkleres Orange für Schrift.
+const bhaktaLight: PaletteTokens = {
+  'bg': '#f3f3f3',
+  'bg-secondary': '#e8e8e8',
+  'bg-tertiary': '#d9d9d9',
+  'surface': '#ffffff',
+  'sidebar': 'rgba(243, 243, 243, 0.85)',
+  'border': 'rgba(10, 10, 10, 0.10)',
+  'border-subtle': 'rgba(10, 10, 10, 0.05)',
+  'text': '#0a0a0a',
+  'text-secondary': '#4a4a4a',
+  'text-tertiary': '#5c5c5c',
+  'text-inverse': '#f5f5f5',
+  'accent': '#b84a00',
+  'accent-hover': '#8f3a00',
+  'accent-subtle': 'rgba(255, 106, 0, 0.10)',
+  'accent-glow': 'rgba(255, 106, 0, 0.30)',
+  'accent-amber': '#ff6a00',
+  'accent-amber-hover': '#e85d00',
+  'code-bg': '#e8e8e8',
+  'input-bg': '#ffffff',
+  'input-border': '#7a7a7a',
+  'user-bubble': '#ff6a00',
+  'user-bubble-text': '#0a0a0a',
+  'on-accent': '#ffffff',
+  'disabled-bg': '#d9d9d9',
+};
+
+const bhaktaDark: PaletteTokens = {
+  'bg': '#0a0a0a',
+  'bg-secondary': '#161616',
+  'bg-tertiary': '#1c1c1c',
+  'surface': '#161616',
+  'sidebar': 'rgba(10, 10, 10, 0.8)',
+  'border': 'rgba(245, 245, 245, 0.10)',
+  'border-subtle': 'rgba(245, 245, 245, 0.05)',
+  'text': '#f5f5f5',
+  'text-secondary': '#b5b5b5',
+  'text-tertiary': '#9a9a9a',
+  'text-inverse': '#0a0a0a',
+  'accent': '#ff8a33',
+  'accent-hover': '#ffa766',
+  'accent-subtle': 'rgba(255, 106, 0, 0.14)',
+  'accent-glow': 'rgba(255, 106, 0, 0.30)',
+  'accent-amber': '#ff6a00',
+  'accent-amber-hover': '#ff8a33',
+  'code-bg': '#161616',
+  'input-bg': '#161616',
+  'input-border': '#6b6b6b',
+  'user-bubble': '#ff6a00',
+  'user-bubble-text': '#0a0a0a',
+  'on-accent': '#0a0a0a',
+  'disabled-bg': '#1c1c1c',
+};
+
 export const PALETTES: Record<PaletteId, { label: string; light: PaletteTokens; dark: PaletteTokens }> = {
   inselhort: { label: 'InselHort', light: inselhortLight, dark: inselhortDark },
+  bhakta: { label: 'Bhakta', light: bhaktaLight, dark: bhaktaDark },
 };
 
 export const PALETTE_IDS = Object.keys(PALETTES) as PaletteId[];
