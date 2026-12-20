@@ -209,10 +209,20 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
                     min_score=config.memory.context_min_score,
                     max_context_tokens=config.memory.context_max_tokens,
                 )
+                from openjarvis.tools.storage.knowledge_backend import (
+                    CombinedContextBackend,
+                    KnowledgeContextBackend,
+                )
+
+                # Notizen aus eingebundenen Ordnern (knowledge.db) gehören mit
+                # in den Kontext, sonst sieht das Modell sie nie.
+                context_backend = CombinedContextBackend(
+                    memory_backend, KnowledgeContextBackend()
+                )
                 enriched = inject_context(
                     query_text,
                     messages,
-                    memory_backend,
+                    context_backend,
                     config=ctx_cfg,
                     facts=facts,
                 )

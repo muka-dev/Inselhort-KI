@@ -379,3 +379,17 @@ def written_sidecar(sidecar_path: Path, sample_sidecar_payload: dict) -> Path:
     """A written mining sidecar JSON file; returns the path."""
     sidecar_path.write_text(json.dumps(sample_sidecar_payload))
     return sidecar_path
+
+
+@pytest.fixture(autouse=True)
+def _restricted_tools_unlocked(request, monkeypatch):
+    """Bestehende Tests nutzen Werkzeuge wie shell_exec direkt.
+
+    Im Produktivbetrieb sind sie gesperrt (security/restricted_tools.py). Nur
+    die Tests dieses Moduls laufen gegen den echten Zustand.
+    """
+    if "test_restricted_tools" in request.node.nodeid:
+        return
+    from openjarvis.security import restricted_tools
+
+    monkeypatch.setattr(restricted_tools, "restricted_unlocked", lambda **_: True)

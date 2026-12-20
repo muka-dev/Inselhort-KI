@@ -258,6 +258,17 @@ class ToolExecutor:
                 success=False,
             )
 
+        # Gefährliche Werkzeuge bleiben ohne bewusste Freigabe (doppeltes
+        # Opt-in + 2FA) gesperrt, auch wenn sie in der Liste stehen.
+        from openjarvis.security.restricted_tools import DENIED_MESSAGE, is_allowed
+
+        if not is_allowed(tool_call.name):
+            return ToolResult(
+                tool_name=tool_call.name,
+                content=DENIED_MESSAGE,
+                success=False,
+            )
+
         # Parse arguments
         try:
             params = json.loads(tool_call.arguments) if tool_call.arguments else {}
