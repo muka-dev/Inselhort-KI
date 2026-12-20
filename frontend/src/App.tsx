@@ -21,6 +21,7 @@ import { LEADERBOARD_ENABLED } from './lib/supabase';
 import { UpdateChecker } from './components/Desktop/UpdateChecker';
 import { track, hashId } from './lib/analytics';
 import { offerAnalyticsChoice } from './lib/analytics-invitation';
+import { applyPalette } from './theme/applyPalette';
 
 export default function App() {
   const [setupDone, setSetupDone] = useState(!isTauri());
@@ -59,6 +60,17 @@ export default function App() {
     if (settings.theme === 'dark') root.classList.add('dark');
     else if (settings.theme === 'light') root.classList.add('light');
   }, [settings.theme]);
+
+  // Apply colour palette (InselHort, später Bhakta) and follow the OS mode
+  // when the theme is "system".
+  useEffect(() => {
+    applyPalette(settings.palette, settings.theme);
+    if (settings.theme !== 'system') return;
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const onChange = () => applyPalette(settings.palette, 'system');
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, [settings.palette, settings.theme]);
 
   // Sync overlay conversations into the main app
   const importOverlay = useAppStore((s) => s.importOverlayConversation);

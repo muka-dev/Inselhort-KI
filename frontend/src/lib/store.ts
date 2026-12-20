@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import type { PaletteId } from '../theme/palettes';
 import type {
   Conversation,
   ChatMessage,
@@ -95,6 +96,8 @@ export type ThemeMode = 'light' | 'dark' | 'system';
 
 interface Settings {
   theme: ThemeMode;
+  // Farbschema (Palette), siehe theme/palettes.ts. Hell/Dunkel bleibt in `theme`.
+  palette: PaletteId;
   apiUrl: string;
   // Local server API key (OPENJARVIS_API_KEY). Sent as a Bearer token on
   // /v1 + /api requests so a key-protected `jarvis serve` doesn't 401 the
@@ -115,6 +118,7 @@ interface Settings {
 function loadSettings(): Settings {
   const defaults: Settings = {
     theme: 'system',
+    palette: 'inselhort',
     apiUrl: '',
     apiKey: '',
     fontSize: 'default',

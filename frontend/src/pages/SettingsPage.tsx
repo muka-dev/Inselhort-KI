@@ -19,6 +19,7 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { useAppStore, type ThemeMode } from '../lib/store';
+import { PALETTES, PALETTE_IDS } from '../theme/palettes';
 import { deviceTimeZone, listTimeZones, resolveTimeZone, utcOffsetLabel } from '../lib/timezone';
 import {
   checkHealth,
@@ -565,6 +566,27 @@ export function SettingsPage() {
                     >
                       <opt.icon size={14} />
                       {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </SettingRow>
+            <SettingRow label="Color scheme" description="Brand palette for the interface">
+              <div className="flex gap-1 p-0.5 rounded-lg" style={{ background: 'var(--color-bg-secondary)' }}>
+                {PALETTE_IDS.map((id) => {
+                  const isActive = settings.palette === id;
+                  return (
+                    <button
+                      key={id}
+                      onClick={() => { updateSettings({ palette: id }); showSaved(); }}
+                      className="px-3 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer"
+                      style={{
+                        background: isActive ? 'var(--color-surface)' : 'transparent',
+                        color: isActive ? 'var(--color-text)' : 'var(--color-text-tertiary)',
+                        boxShadow: isActive ? 'var(--shadow-sm)' : 'none',
+                      }}
+                    >
+                      {PALETTES[id].label}
                     </button>
                   );
                 })}
