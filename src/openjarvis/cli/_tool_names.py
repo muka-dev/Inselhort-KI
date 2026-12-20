@@ -28,13 +28,15 @@ def resolve_tool_names(
     *configured_values: Any,
 ) -> list[str]:
     """Resolve tool names, preferring explicit CLI values over config fallbacks."""
+    from openjarvis.security.restricted_tools import filter_tool_names
+
     cli_names = _normalize_tool_names(cli_value)
     if cli_names:
-        return cli_names
+        return filter_tool_names(cli_names)
 
     for configured in configured_values:
         names = _normalize_tool_names(configured)
         if names:
-            return names
+            return filter_tool_names(names)
 
     return []

@@ -46,9 +46,11 @@ def _resolve_allowed_tools(config: object) -> tuple[set[str], bool]:
     the interactive CLI.  ``agent.tools`` remains as a backward-compatible
     fallback, followed by the server's default tool set when neither is set.
     """
+    from openjarvis.security.restricted_tools import filter_tool_names
+
     configured = config.tools.enabled or config.agent.tools
     if not configured:
-        return set(_DEFAULT_TOOLS), False
+        return set(filter_tool_names(_DEFAULT_TOOLS)), False
 
     if isinstance(configured, list):
         allowed = {
@@ -58,7 +60,7 @@ def _resolve_allowed_tools(config: object) -> tuple[set[str], bool]:
         }
     else:
         allowed = {tool.strip() for tool in configured.split(",") if tool.strip()}
-    return allowed, True
+    return set(filter_tool_names(allowed)), True
 
 
 def _inject_serve_tool_deps(

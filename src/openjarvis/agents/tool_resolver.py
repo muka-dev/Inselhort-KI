@@ -334,6 +334,7 @@ def resolve_agent_tools(
 
     ensure_registries_populated()
     from openjarvis.core.registry import ChannelRegistry, ToolRegistry
+    from openjarvis.security.restricted_tools import is_allowed
 
     config = agent_record.get("config") or {}
     if not isinstance(config, Mapping):
@@ -431,6 +432,9 @@ def resolve_agent_tools(
         names = BROWSER_SUB_TOOLS if entry == "browser" else (entry,)
         for name in names:
             if name in seen:
+                continue
+            if not is_allowed(name):
+                logger.info("Tool '%s' is restricted and locked — skipped", name)
                 continue
             if ChannelRegistry.contains(name):
                 continue

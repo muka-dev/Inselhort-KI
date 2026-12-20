@@ -500,6 +500,10 @@ class SystemBuilder:
             else:
                 tool_names = []
 
+        from openjarvis.security.restricted_tools import filter_tool_names
+
+        tool_names = filter_tool_names(tool_names)
+
         if tool_names:
             all_tools = {t.spec.name: t for t in internal_server.get_tools()}
             tools = [all_tools[n] for n in tool_names if n in all_tools]
