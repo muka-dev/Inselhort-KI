@@ -1,0 +1,8 @@
+# Autarkie-Box: Beispielkonfiguration mit Netzwächter (Ebene 4).
+# Kopieren nach ~/.openjarvis/config.toml (oder dort ergänzen).
+
+[security]
+# true = kein Ausgang ins Internet außer Loopback; Freigabe nur zeitlich
+# begrenzt mit 'jarvis egress allow' (Bestätigungssatz + 2FA-Code).
+# Standard ohne diese Zeile: false (bestehende Installationen bleiben unberührt).
+block_egress = true

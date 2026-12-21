@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import socket
 import time
@@ -106,7 +107,6 @@ def test_allow_expires(home):
 def test_revoke_blocks_again(home, monkeypatch):
     secret = _enroll()
     _allow(secret, "93.184.216.34")
-    monkeypatch.setattr(egress, "_orig_connect", None)  # nur Prüfung testen
     sock = socket.socket()
     try:
         egress._check(sock, ("93.184.216.34", 443))  # erlaubt, kein Fehler
@@ -223,3 +223,228 @@ def test_uninstall_restores_original(home):
     assert socket.socket.connect is orig
     assert socket.socket.connect_ex is orig_ex
     assert not egress.guard_installed()
+
+
+# ---------------------------------------------------------------------------
+# Fix-Runde 1
+# ---------------------------------------------------------------------------
+
+BLOCKED = ("203.0.113.5", 443)  # TEST-NET-3, nie geroutet
+
+
+@pytest.fixture
+def calls(monkeypatch):
+    seen: list = []
+    orig = egress._check
+
+    def spy(sock, address):
+        seen.append(address)
+        return orig(sock, address)
+
+    monkeypatch.setattr(egress, "_check", spy)
+    return seen
+
+
+def _chain(exc: BaseException):
+    while exc is not None:
+        yield exc
+        exc = exc.__cause__ or exc.__context__
+
+
+def test_asyncio_open_connection_blocked(home, calls):
+    egress.install_guard()
+
+    async def main():
+        await asyncio.wait_for(asyncio.open_connection(*BLOCKED), timeout=3)
+
+    # Standard-Ereignisschleife der Plattform (Windows: ProactorEventLoop)
+    with pytest.raises(egress.EgressBlocked):
+        asyncio.run(main())
+    assert BLOCKED in calls
+
+
+def test_httpx_async_client_blocked(home, calls):
+    httpx = pytest.importorskip("httpx")
+    egress.install_guard()
+
+    async def main():
+        async with httpx.AsyncClient(timeout=3) as c:
+            await c.get("http://203.0.113.5:443/")
+
+    with pytest.raises(Exception) as ei:
+        asyncio.run(main())
+    assert any(isinstance(e, egress.EgressBlocked) for e in _chain(ei.value))
+    assert BLOCKED in calls
+
+
+def test_asyncio_loopback_still_works(home):
+    egress.install_guard()
+
+    async def main():
+        server = await asyncio.start_server(lambda r, w: w.close(), "127.0.0.1", 0)
+        port = server.sockets[0].getsockname()[1]
+        r, w = await asyncio.open_connection("127.0.0.1", port)
+        w.close()
+        server.close()
+
+    asyncio.run(main())
+
+
+def test_uninstall_restores_asyncio_paths(home):
+    import asyncio.windows_events as we  # nur unter Windows
+
+    orig = we.IocpProactor.connect
+    egress.install_guard()
+    assert we.IocpProactor.connect is not orig
+    egress.uninstall_guard()
+    assert we.IocpProactor.connect is orig
+
+
+if not hasattr(asyncio, "windows_events"):
+    test_uninstall_restores_asyncio_paths = pytest.mark.skip("nur Windows")(
+        test_uninstall_restores_asyncio_paths
+    )
+
+
+def test_udp_sendto_blocked_and_loopback_allowed(home, calls):
+    egress.install_guard()
+    u = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        with pytest.raises(egress.EgressBlocked):
+            u.sendto(b"x", ("203.0.113.5", 53))
+        u.sendto(b"x", ("127.0.0.1", 9))  # Loopback bleibt erlaubt
+    finally:
+        u.close()
+    assert ("203.0.113.5", 53) in calls
+
+
+@pytest.mark.skipif(not hasattr(socket.socket, "sendmsg"), reason="kein sendmsg")
+def test_udp_sendmsg_blocked(home):
+    egress.install_guard()
+    u = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        with pytest.raises(egress.EgressBlocked):
+            u.sendmsg([b"x"], [], 0, ("203.0.113.5", 53))
+    finally:
+        u.close()
+
+
+def test_asyncio_udp_blocked(home):
+    egress.install_guard()
+
+    async def main():
+        loop = asyncio.get_running_loop()
+        tr, _ = await loop.create_datagram_endpoint(
+            asyncio.DatagramProtocol, family=socket.AF_INET
+        )
+        try:
+            tr.sendto(b"x", ("203.0.113.5", 53))
+        finally:
+            tr.close()
+
+    try:
+        asyncio.run(main())
+    except egress.EgressBlocked:
+        pass
+    assert any(r["host"] == "203.0.113.5" and r["allowed"] is False
+               for r in egress.read_log())
+
+
+def test_cdn_ip_reresolved_and_remac(home, monkeypatch):
+    secret = _enroll()
+    monkeypatch.setattr(
+        egress, "_resolve", lambda h: ["198.51.100.1"] if h == "cdn.example" else [h]
+    )
+    _allow(secret, "cdn.example")
+    sock = socket.socket()
+    calls_gai: list = []
+
+    def fake_gai(host, *a, **k):
+        calls_gai.append(host)
+        return [(2, 1, 6, "", ("198.51.100.77", 0))]
+
+    monkeypatch.setattr(egress.socket, "getaddrinfo", fake_gai)
+    try:
+        egress._check(sock, ("198.51.100.77", 443))  # neue CDN-IP: erlaubt
+        assert calls_gai == ["cdn.example"]
+        entry = egress.status()["allowed"][0]
+        assert "198.51.100.77" in entry["ips"]
+        # Eintrag blieb mit gültigem MAC erhalten (status filtert nach MAC)
+        egress._check(sock, ("198.51.100.77", 443))
+        assert calls_gai == ["cdn.example"]  # jetzt ohne erneute Auflösung
+        # fremde IP: höchstens einmal je 30 s neu aufgelöst, dann blockiert
+        with pytest.raises(egress.EgressBlocked):
+            egress._check(sock, ("198.51.100.99", 443))
+        with pytest.raises(egress.EgressBlocked):
+            egress._check(sock, ("198.51.100.98", 443))
+        assert len(calls_gai) == 1 or calls_gai.count("cdn.example") <= 2
+    finally:
+        sock.close()
+
+
+def test_forged_entry_ignored(home):
+    _enroll()
+    (home / "egress.json").write_text(
+        json.dumps({"entries": [
+            {"host": "203.0.113.5", "ips": ["203.0.113.5"],
+             "until": time.time() + 600, "mac": "00" * 32},
+            {"host": "203.0.113.6", "ips": ["203.0.113.6"],
+             "until": time.time() + 600},
+        ]}),
+        encoding="utf-8",
+    )
+    assert egress.status()["allowed"] == []
+    sock = socket.socket()
+    try:
+        with pytest.raises(egress.EgressBlocked):
+            egress._check(sock, ("203.0.113.5", 443))
+    finally:
+        sock.close()
+
+
+def test_entry_without_2fa_secret_ignored(home):
+    (home / "egress.json").write_text(
+        json.dumps({"entries": [{"host": "203.0.113.5", "ips": [],
+                                 "until": time.time() + 600, "mac": "x"}]}),
+        encoding="utf-8",
+    )
+    assert egress.status()["allowed"] == []
+
+
+def test_overlong_until_ignored(home):
+    secret = _enroll()
+    key = egress._key()
+    far = time.time() + 30 * 86400
+    (home / "egress.json").write_text(
+        json.dumps({"entries": [egress._seal(key, "203.0.113.5", ["203.0.113.5"], far)]}),
+        encoding="utf-8",
+    )
+    assert egress.status()["allowed"] == []
+    ok = time.time() + 3600
+    (home / "egress.json").write_text(
+        json.dumps({"entries": [egress._seal(key, "203.0.113.5", ["203.0.113.5"], ok)]}),
+        encoding="utf-8",
+    )
+    assert [e["host"] for e in egress.status()["allowed"]] == ["203.0.113.5"]
+
+
+def test_failed_dns_does_not_burn_code(home, monkeypatch):
+    secret = _enroll()
+
+    def boom(h):
+        raise egress.EgressError("DNS kaputt")
+
+    code = _next_code(secret)
+    monkeypatch.setattr(egress, "_resolve", boom)
+    with pytest.raises(egress.EgressError):
+        egress.allow("nope.invalid", hours=1, code=code, ack=egress.ACK)
+    monkeypatch.undo()
+    monkeypatch.setenv("OPENJARVIS_HOME", str(home))
+    egress.allow("203.0.113.5", hours=1, code=code, ack=egress.ACK)  # Code noch frisch
+
+
+def test_audit_log_rotates(home, monkeypatch):
+    monkeypatch.setattr(egress, "AUDIT_MAX_BYTES", 200)
+    for i in range(10):
+        egress._audit("203.0.113.5", i, False)
+    assert (home / "egress-audit.jsonl.1").exists()
