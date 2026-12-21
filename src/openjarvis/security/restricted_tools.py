@@ -109,7 +109,12 @@ def totp_now(secret_b32: str, at: float | None = None) -> str:
 def _verify_code(code: str, *, now: float | None = None) -> None:
     """Prüft den Code, zählt Fehlversuche und verhindert Wiederverwendung."""
     try:
-        _totp.verify(_totp_file(), code, now=now)
+        _totp.verify(
+            _totp_file(),
+            code,
+            now=now,
+            setup_hint="Zuerst 'jarvis restricted-tools setup'.",
+        )
     except _totp.TotpError as exc:
         raise RestrictedToolsError(str(exc)) from exc
 

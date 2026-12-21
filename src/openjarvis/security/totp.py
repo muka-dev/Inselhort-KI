@@ -8,12 +8,15 @@ werden nur einmal im Klartext ausgegeben und als SHA-256 gespeichert.
 from __future__ import annotations
 
 import base64
+import binascii
+import contextlib
 import hashlib
 import hmac
 import json
 import os
 import secrets
 import struct
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -30,6 +33,22 @@ class TotpError(RuntimeError):
     """2FA-Einrichtung oder -Prüfung abgelehnt."""
 
 
+# Lesen-Ändern-Schreiben je Zustandsdatei ist nur mit Sperre sicher: Beim Login
+# laufen mehrere Anfragen gleichzeitig (Wiederherstellungscode doppelt
+# verwenden, Fehlversuche verlieren). Schlüssel ist der aufgelöste Pfad.
+_LOCKS: dict[str, threading.RLock] = {}
+_LOCKS_GUARD = threading.Lock()
+
+
+@contextlib.contextmanager
+def _state_lock(path: Path):
+    key = str(Path(path).resolve())
+    with _LOCKS_GUARD:
+        lock = _LOCKS.setdefault(key, threading.RLock())
+    with lock:
+        yield
+
+
 def read_state(path: Path) -> dict[str, Any]:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
@@ -40,17 +59,33 @@ def read_state(path: Path) -> dict[str, Any]:
 
 def write_state(path: Path, data: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(data), encoding="utf-8")
+    # Eindeutiger Name: parallele Schreiber dürfen sich nicht dieselbe
+    # Zwischendatei teilen.
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.{secrets.token_hex(6)}.tmp")
     try:
-        os.chmod(tmp, 0o600)
-    except OSError:  # pragma: no cover - Windows ignores most modes
-        pass
-    tmp.replace(path)
+        tmp.write_text(json.dumps(data), encoding="utf-8")
+        try:
+            os.chmod(tmp, 0o600)
+        except OSError:  # pragma: no cover - Windows ignores most modes
+            pass
+        with _state_lock(path):
+            for attempt in range(5):  # Windows: Ersetzen kann kurz blockieren
+                try:
+                    tmp.replace(path)
+                    break
+                except PermissionError:
+                    if attempt == 4:
+                        raise
+                    time.sleep(0.02)
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 def _hotp(secret_b32: str, counter: int) -> str:
-    key = base64.b32decode(secret_b32, casefold=True)
+    try:
+        key = base64.b32decode(secret_b32, casefold=True)
+    except (binascii.Error, ValueError) as exc:
+        raise TotpError("Das 2FA-Geheimnis ist beschädigt. 2FA neu einrichten.") from exc
     digest = hmac.new(key, struct.pack(">Q", counter), hashlib.sha1).digest()
     offset = digest[-1] & 0x0F
     value = struct.unpack(">I", digest[offset : offset + 4])[0] & 0x7FFFFFFF
@@ -85,14 +120,29 @@ def _hash_recovery(code: str) -> str:
     return hashlib.sha256(code.strip().lower().encode("utf-8")).hexdigest()
 
 
-def verify(state_file: Path, code: str, *, now: float | None = None) -> None:
-    """Prüft den Code, zählt Fehlversuche und verhindert Wiederverwendung."""
+def verify(
+    state_file: Path,
+    code: str,
+    *,
+    now: float | None = None,
+    setup_hint: str = "",
+) -> None:
+    """Prüft den Code, zählt Fehlversuche und verhindert Wiederverwendung.
+
+    ``setup_hint`` wird der Meldung „nicht eingerichtet“ angehängt, damit der
+    Aufrufer den passenden Einrichtungsbefehl nennen kann.
+    """
+    with _state_lock(state_file):
+        _verify_locked(state_file, code, now, setup_hint)
+
+
+def _verify_locked(
+    state_file: Path, code: str, now: float | None, setup_hint: str
+) -> None:
     now = time.time() if now is None else now
     data = read_state(state_file)
     if not data.get("secret") or not data.get("confirmed"):
-        raise TotpError(
-            "2FA ist nicht eingerichtet. Zuerst 'jarvis restricted-tools setup'."
-        )
+        raise TotpError(f"2FA ist nicht eingerichtet. {setup_hint}".strip())
     _check_lockout(data, now)
     step = _matching_step(str(data["secret"]), code, now)
     if step is None or step <= int(data.get("last_step", -1)):
@@ -113,6 +163,11 @@ def verify(state_file: Path, code: str, *, now: float | None = None) -> None:
 
 def begin_setup(state_file: Path, account: str = "InselHort") -> tuple[str, str]:
     """Neues Geheimnis erzeugen (noch unbestätigt). Gibt (Geheimnis, otpauth-URI)."""
+    with _state_lock(state_file):
+        return _begin_setup_locked(state_file, account)
+
+
+def _begin_setup_locked(state_file: Path, account: str) -> tuple[str, str]:
     existing = read_state(state_file)
     if existing.get("confirmed"):
         raise TotpError(
@@ -133,6 +188,13 @@ def confirm_setup(
     state_file: Path, code: str, *, now: float | None = None
 ) -> list[str]:
     """Einrichtung bestätigen. Gibt die Wiederherstellungscodes zurück (einmalig)."""
+    with _state_lock(state_file):
+        return _confirm_setup_locked(state_file, code, now)
+
+
+def _confirm_setup_locked(
+    state_file: Path, code: str, now: float | None
+) -> list[str]:
     now = time.time() if now is None else now
     data = read_state(state_file)
     if not data.get("secret") or data.get("confirmed"):
@@ -158,9 +220,19 @@ def confirm_setup(
     return codes
 
 
-def use_recovery_code(state_file: Path, code: str) -> None:
-    """Wiederherstellungscode einmalig verbrauchen."""
-    now = time.time()
+def use_recovery_code(
+    state_file: Path, code: str, *, now: float | None = None
+) -> None:
+    """Wiederherstellungscode einmalig verbrauchen.
+
+    Fehlversuche zählen zur selben Sperre wie falsche TOTP-Codes.
+    """
+    with _state_lock(state_file):
+        _use_recovery_locked(state_file, code, now)
+
+
+def _use_recovery_locked(state_file: Path, code: str, now: float | None) -> None:
+    now = time.time() if now is None else now
     data = read_state(state_file)
     if not data.get("confirmed"):
         raise TotpError("2FA ist nicht eingerichtet.")
