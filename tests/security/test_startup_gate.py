@@ -133,7 +133,7 @@ def test_wait_and_lock_locks_after_process_gone(home, monkeypatch):
     dl.init("passphrase eins", data_dir=home)
     p = subprocess.Popen([sys.executable, "-c", "pass"])
     p.wait()
-    monkeypatch.setattr(il, "_server_running", lambda: False)
+    monkeypatch.setattr(il, "_server_running", lambda *a, **k: False)
     il._wait_and_lock(p.pid)
     assert dl.is_locked(home)
 
@@ -170,7 +170,7 @@ def test_lock_aborted_when_new_server_appears(home, monkeypatch):
 
     _vault(home)
     monkeypatch.setattr(il, "_process_alive", lambda pid, started: False)
-    monkeypatch.setattr(il, "_server_running", lambda: True)
+    monkeypatch.setattr(il, "_server_running", lambda *a, **k: True)
     assert il._wait_and_lock(123) is False
     assert not dl.is_locked(home)
     assert "Server" in il.last_autolock_failure()
@@ -183,7 +183,7 @@ def test_already_locked_no_second_lock(home, monkeypatch):
     dl.lock(data_dir=home)
     calls = []
     monkeypatch.setattr(il, "_process_alive", lambda pid, started: False)
-    monkeypatch.setattr(il, "_server_running", lambda: False)
+    monkeypatch.setattr(il, "_server_running", lambda *a, **k: False)
     monkeypatch.setattr(dl, "lock", lambda **k: calls.append(1))
     assert il._wait_and_lock(123) is True
     assert calls == []
@@ -200,7 +200,7 @@ def test_permanent_datalock_error_single_attempt_and_log(home, monkeypatch):
         raise dl.DatalockError("Schlüsseldatei beschädigt")
 
     monkeypatch.setattr(il, "_process_alive", lambda pid, started: False)
-    monkeypatch.setattr(il, "_server_running", lambda: False)
+    monkeypatch.setattr(il, "_server_running", lambda *a, **k: False)
     monkeypatch.setattr(dl, "lock", boom)
     monkeypatch.setattr(il.time, "sleep", lambda s: None)
     assert il._wait_and_lock(123) is False
@@ -223,7 +223,7 @@ def test_oserror_is_retried_then_success_clears_failure(home, monkeypatch):
         return real(**k)
 
     monkeypatch.setattr(il, "_process_alive", lambda pid, started: False)
-    monkeypatch.setattr(il, "_server_running", lambda: False)
+    monkeypatch.setattr(il, "_server_running", lambda *a, **k: False)
     monkeypatch.setattr(dl, "lock", flaky)
     monkeypatch.setattr(il.time, "sleep", lambda s: None)
     assert il._wait_and_lock(123) is True
@@ -317,9 +317,109 @@ def test_websocket_counts_until_close():
         during.append(idle.inflight)
         await websocket.close()
 
-    app = Starlette(routes=[WebSocketRoute("/w", ws)])
+    app = Starlette(routes=[WebSocketRoute("/v1/chat/stream", ws)])
     app.add_middleware(IdleLockMiddleware, idle=idle)
-    with TestClient(app).websocket_connect("/w"):
+    with TestClient(app).websocket_connect("/v1/chat/stream"):
         pass
     assert during == [1]
     assert idle.inflight == 0
+
+
+# ---- Fix-Runde 2 ----------------------------------------------------------
+
+
+def test_new_server_on_other_port_aborts_lock(home, monkeypatch):
+    import socket
+
+    from openjarvis.security import idle_lock as il
+
+    _vault(home)
+    srv = socket.socket()
+    srv.bind(("127.0.0.1", 0))
+    srv.listen(1)
+    port = srv.getsockname()[1]
+    try:
+        monkeypatch.setattr(il, "_process_alive", lambda pid, started: False)
+        assert il._wait_and_lock(123, host="127.0.0.1", port=port) is False
+        assert not dl.is_locked(home)
+    finally:
+        srv.close()
+
+
+def test_marker_of_live_foreign_server_aborts(home, monkeypatch):
+    import json
+
+    from openjarvis.security import idle_lock as il
+
+    _vault(home)
+    (home / il.MARKER_NAME).write_text(
+        json.dumps({"pid": 999, "started": None, "host": "h", "port": 1})
+    )
+    alive = lambda pid, started: pid == 999  # noqa: E731
+    monkeypatch.setattr(il, "_process_alive", alive)
+    assert il._server_running(123) is True
+
+
+def test_stale_marker_does_not_block_lock(home, monkeypatch):
+    import json
+
+    from openjarvis.security import idle_lock as il
+
+    _vault(home)
+    (home / il.MARKER_NAME).write_text(
+        json.dumps({"pid": 999, "started": None, "host": "h", "port": 1})
+    )
+    monkeypatch.setattr(il, "_process_alive", lambda pid, started: False)
+    monkeypatch.setattr(il, "_probe", lambda h, p: False)
+    monkeypatch.setattr("openjarvis.cli.daemon_cmd._read_pid", lambda: None)
+    assert il._wait_and_lock(123) is True
+    assert dl.is_locked(home)
+
+
+def test_marker_roundtrip_and_own_clear(home):
+    import json
+    import os
+
+    from openjarvis.security import idle_lock as il
+
+    il.write_server_marker("127.0.0.1", 9000)
+    m = json.loads((home / il.MARKER_NAME).read_text())
+    assert m["pid"] == os.getpid() and m["port"] == 9000
+    il.clear_server_marker()
+    assert not (home / il.MARKER_NAME).exists()
+
+
+def test_passive_ws_does_not_block_expiry():
+    from starlette.routing import WebSocketRoute
+
+    idle = IdleLock(10)
+    during = []
+
+    async def ws(websocket):
+        await websocket.accept()
+        during.append(idle.inflight)
+        await websocket.close()
+
+    app = Starlette(routes=[WebSocketRoute("/v1/agents/events", ws)])
+    app.add_middleware(IdleLockMiddleware, idle=idle)
+    with TestClient(app).websocket_connect("/v1/agents/events"):
+        pass
+    assert during == [0]
+
+
+def test_chat_ws_still_blocks_expiry():
+    from starlette.routing import WebSocketRoute
+
+    idle = IdleLock(10)
+    during = []
+
+    async def ws(websocket):
+        await websocket.accept()
+        during.append(idle.inflight)
+        await websocket.close()
+
+    app = Starlette(routes=[WebSocketRoute("/v1/chat/stream", ws)])
+    app.add_middleware(IdleLockMiddleware, idle=idle)
+    with TestClient(app).websocket_connect("/v1/chat/stream"):
+        pass
+    assert during == [1]

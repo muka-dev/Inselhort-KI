@@ -21,6 +21,10 @@ from typing import Callable
 logger = logging.getLogger(__name__)
 
 HEALTH_PATH = "/health"
+# Passive Ereignis-Abos bleiben dauerhaft offen und dürfen den Leerlauf nicht
+# verhindern. WebSockets zählen nur auf der Positivliste (Chat-Stream).
+PASSIVE_WS_PATHS = ("/v1/agents/events",)
+ACTIVE_WS_PATHS = ("/v1/chat/stream",)
 
 
 class IdleLock:
@@ -64,10 +68,12 @@ class IdleLockMiddleware:
         self._idle = idle
 
     async def __call__(self, scope, receive, send) -> None:  # noqa: ANN001
-        if scope["type"] not in ("http", "websocket") or (
-            scope["type"] == "http"
-            and scope.get("method") == "GET"
-            and scope.get("path") == HEALTH_PATH
+        kind = scope["type"]
+        path = scope.get("path")
+        if (
+            kind not in ("http", "websocket")
+            or (kind == "http" and scope.get("method") == "GET" and path == HEALTH_PATH)
+            or (kind == "websocket" and path not in ACTIVE_WS_PATHS)
         ):
             await self.app(scope, receive, send)
             return
@@ -80,8 +86,10 @@ class IdleLockMiddleware:
 
 _WAIT_AND_LOCK = (
     "from openjarvis.security.idle_lock import _wait_and_lock;"
-    "_wait_and_lock({pid}, started={started!r})"
+    "_wait_and_lock({pid}, started={started!r}, host={host!r}, port={port!r})"
 )
+MARKER_NAME = "server-running.json"
+_bind: tuple[str, int] | None = None
 LOG_NAME = "datalock-autolock.log"
 WAIT_DEADLINE_SECONDS = 300.0
 
@@ -149,8 +157,75 @@ def _process_alive(pid: int, started: float | None) -> bool:
     return True
 
 
-def _server_running() -> bool:
-    """Läuft (schon wieder) ein Server? Registrierung ODER offener Port."""
+def _marker_path():
+    from openjarvis.core.paths import get_config_dir
+
+    return get_config_dir() / MARKER_NAME
+
+
+def write_server_marker(host: str, port: int) -> None:
+    """Von ``serve`` beim Start: PID, Startzeit und Adresse dieses Servers."""
+    import json
+
+    global _bind
+    _bind = (host, int(port))
+    pid = os.getpid()
+    try:
+        path = _marker_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(
+            json.dumps(
+                {"pid": pid, "started": _create_time(pid), "host": host, "port": port}
+            ),
+            encoding="utf-8",
+        )
+        os.replace(tmp, path)
+    except OSError:
+        logger.debug("Server-Marker nicht schreibbar", exc_info=True)
+
+
+def clear_server_marker() -> None:
+    """Beim sauberen Ende: nur die eigene Marke entfernen."""
+    import json
+
+    try:
+        path = _marker_path()
+        if json.loads(path.read_text(encoding="utf-8")).get("pid") == os.getpid():
+            path.unlink(missing_ok=True)
+    except (OSError, ValueError):
+        pass
+
+
+def _probe(host: str, port: int) -> bool:
+    import socket
+
+    host = "127.0.0.1" if host in ("0.0.0.0", "", "::") else host
+    try:
+        with socket.create_connection((host, int(port)), timeout=0.5):
+            return True
+    except (OSError, ValueError, TypeError):
+        return False
+
+
+def _server_running(
+    old_pid: int | None = None, host: str | None = None, port: int | None = None
+) -> bool:
+    """Läuft (schon wieder) ein Server?
+
+    Zählt als "läuft": (1) Marker mit lebender, vom alten Server verschiedener
+    PID, (2) in server.json registrierter Daemon, (3) Port des alten Servers
+    antwortet, (4) Port aus der Konfiguration antwortet.
+    """
+    import json
+
+    try:
+        m = json.loads(_marker_path().read_text(encoding="utf-8"))
+        mpid = m.get("pid")
+        if mpid and mpid != old_pid and _process_alive(mpid, m.get("started")):
+            return True
+    except (OSError, ValueError):
+        pass
     try:
         from openjarvis.cli.daemon_cmd import _read_pid
 
@@ -158,15 +233,13 @@ def _server_running() -> bool:
             return True
     except Exception:
         pass
+    if host and port and _probe(host, port):
+        return True
     try:
-        import socket
-
         from openjarvis.core.config import load_config
 
         cfg = load_config().server
-        host = cfg.host if cfg.host not in ("0.0.0.0", "") else "127.0.0.1"
-        with socket.create_connection((host, cfg.port), timeout=0.5):
-            return True
+        return _probe(cfg.host, cfg.port)
     except Exception:
         return False
 
@@ -175,6 +248,8 @@ def _wait_and_lock(
     pid: int,
     *,
     started: float | None = None,
+    host: str | None = None,
+    port: int | None = None,
     tries: int = 120,
     deadline: float = WAIT_DEADLINE_SECONDS,
 ) -> bool:
@@ -199,7 +274,7 @@ def _wait_and_lock(
         if datalock.is_locked():
             _log("OK", "Tresor war bereits gesperrt.")
             return True
-        if _server_running():
+        if _server_running(pid, host, port):
             _log("FEHLER", "Ein Server läuft wieder; Auto-Sperre abgebrochen, "
                            "Daten bleiben entsperrt.")
             return False
@@ -234,7 +309,10 @@ def _spawn_lock_after_exit() -> None:
     else:
         kwargs["start_new_session"] = True
     pid = os.getpid()
-    code = _WAIT_AND_LOCK.format(pid=pid, started=_create_time(pid))
+    host, port = _bind or (None, None)
+    code = _WAIT_AND_LOCK.format(
+        pid=pid, started=_create_time(pid), host=host, port=port
+    )
     _locker = subprocess.Popen([sys.executable, "-c", code], **kwargs)
 
 
@@ -275,7 +353,9 @@ async def watch(
 __all__ = [
     "IdleLock",
     "IdleLockMiddleware",
+    "clear_server_marker",
     "last_autolock_failure",
     "schedule_lock_on_exit",
     "watch",
+    "write_server_marker",
 ]
