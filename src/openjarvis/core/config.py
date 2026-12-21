@@ -1516,6 +1516,10 @@ class SecurityConfig:
     idle_lock_minutes: int = 30
     # True: Serverstart bricht ab, wenn die Systemplatte unverschlüsselt ist.
     require_disk_encryption: bool = False
+    # True: Netzwächter (Ebene 4) blockiert jeden Ausgang außer Loopback, bis
+    # ``jarvis egress allow`` ihn mit 2FA freigibt. Standard aus, die
+    # Autarkie-Box-Konfiguration setzt es auf true.
+    block_egress: bool = False
     login: LoginConfig = field(default_factory=LoginConfig)
 
 

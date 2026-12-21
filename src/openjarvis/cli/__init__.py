@@ -135,6 +135,7 @@ if not _DATA_BOUNDARY_BOOTSTRAP:
     from openjarvis.cli.vault_cmd import vault
     from openjarvis.cli.datalock_cmd import datalock
     from openjarvis.cli.auth_user_cmd import auth_user
+    from openjarvis.cli.egress_cmd import egress
     from openjarvis.cli.restricted_tools_cmd import restricted_tools
     from openjarvis.cli.workflow_cmd import workflow
 
@@ -162,6 +163,7 @@ if not _DATA_BOUNDARY_BOOTSTRAP:
     cli.add_command(status, "status")
     cli.add_command(vault, "vault")
     cli.add_command(restricted_tools, "restricted-tools")
+    cli.add_command(egress, "egress")
     cli.add_command(datalock, "datalock")
     cli.add_command(auth_user, "auth-user")
     cli.add_command(add, "add")

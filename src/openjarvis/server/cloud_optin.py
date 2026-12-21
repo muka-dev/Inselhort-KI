@@ -17,8 +17,22 @@ def _optin_file() -> Path:
     return get_config_dir() / "cloud-optin.json"
 
 
-def cloud_enabled() -> bool:
-    """Return True only if the user has explicitly opted in. Default: False."""
+def _egress_permits(host: str | None) -> bool:
+    from openjarvis.security import egress
+
+    if not (egress.block_egress_configured() or egress.guard_installed()):
+        return True
+    return egress.host_allowed(host) if host else egress.any_allowed()
+
+
+def cloud_enabled(host: str | None = None) -> bool:
+    """Return True only if the user has explicitly opted in. Default: False.
+
+    Ist ``[security] block_egress`` aktiv, muss zusätzlich eine Netzfreigabe
+    bestehen (für ``host``, sonst für irgendein Ziel). Sonst unverändert.
+    """
+    if not _egress_permits(host):
+        return False
     path = _optin_file()
     try:
         data = json.loads(path.read_text(encoding="utf-8"))

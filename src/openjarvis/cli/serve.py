@@ -252,6 +252,16 @@ def serve(
     if _disk_warning:
         console.print(f"[yellow]{_disk_warning}[/yellow]")
 
+    # Netzwächter (Ebene 4): vor jedem Client, der ins Netz könnte.
+    if getattr(getattr(load_config(), "security", None), "block_egress", False):
+        from openjarvis.security.egress import install_guard
+
+        install_guard()
+        console.print(
+            "[green]Netzwächter aktiv: kein Ausgang außer Loopback "
+            "(Freigabe: 'jarvis egress allow').[/green]"
+        )
+
     # Tool credentials saved through the browser UI live in the OpenJarvis
     # credential store. Restore them before engines and tools are constructed
     # so availability checks and tool instances see the same environment.

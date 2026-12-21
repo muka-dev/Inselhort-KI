@@ -122,3 +122,9 @@ db_path = "~/.openjarvis/traces.db"
 host = "127.0.0.1"
 port = 8000
 agent = "native_openhands"
+
+# Autarkie-Box: Netzwächter (Ebene 4). true = kein Ausgang ins Internet außer
+# Loopback; Freigabe nur zeitlich begrenzt mit 'jarvis egress allow' (2FA).
+# Standard ohne diese Zeile: false (bestehende Installationen bleiben unberührt).
+[security]
+block_egress = true
