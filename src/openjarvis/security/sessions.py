@@ -133,6 +133,21 @@ class LoginThrottle:
                 return int(s["until"] - now)
         return 0
 
+    def reserve(self, username: str, *, now: float | None = None) -> int:
+        """Versuch VOR dem Hashen buchen. Gibt Restsekunden der Sperre zurück
+        (dann wurde nicht gebucht), sonst 0. Erfolg danach: ``reset``.
+
+        Atomar unter der Sperre, damit parallele Anfragen die Grenze nicht
+        überschreiten können.
+        """
+        now = self._now(now)
+        with self._lock:
+            s = self._state.get(username)
+            if s and s["until"] > now:
+                return int(s["until"] - now)
+        self.fail(username, now=now)
+        return 0
+
     def fail(self, username: str, *, now: float | None = None) -> None:
         now = self._now(now)
         with self._lock:

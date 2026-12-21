@@ -37,6 +37,7 @@ def _ws(query=None, headers=None, subprotocols=None):
     stub.query_params = query or {}
     stub.headers = headers or {}
     stub.scope = {"subprotocols": subprotocols or []}
+    stub.app.state.login_sessions = None  # Login aus
     return stub
 
 

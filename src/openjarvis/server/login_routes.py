@@ -7,12 +7,14 @@ Passwort-Hashing geprüft, damit Gesperrte keine Rechenlast erzeugen.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 from typing import Any, Callable
 
 from fastapi import APIRouter, FastAPI, Request
 from fastapi.responses import JSONResponse
+from starlette.concurrency import run_in_threadpool
 
 from openjarvis.core.paths import get_config_dir
 from openjarvis.security import accounts, totp
@@ -66,6 +68,11 @@ def _check_second_factor(username: str, code: str, now: float) -> bool:
 
 @router.post("/auth/login")
 async def login(request: Request):
+    # Ohne diese Prüfung könnte eine fremde Seite per text/plain-Formular ohne
+    # CORS-Preflight Anmeldeversuche absetzen.
+    ctype = request.headers.get("content-type", "").split(";")[0].strip().lower()
+    if ctype != "application/json":
+        return _fail(415, "Nur application/json erlaubt.")
     try:
         body: Any = await request.json()
     except Exception:  # noqa: BLE001 - kaputter Body
@@ -84,15 +91,18 @@ async def login(request: Request):
     # damit der Speicher nicht mit Zufallsnamen wächst.
     key = username if accounts.valid_username(username) else "\0ungültig"
 
-    remaining = throttle.locked_for(key, now=now)
+    # Versuch VOR dem Hashen buchen (atomar), bei Sperre sofort 429.
+    remaining = throttle.reserve(key, now=now)
     if remaining:
         return _fail(429, LOCK_MESSAGE, **{"Retry-After": str(remaining)})
 
-    ok = accounts.check_password(username, password)
-    if ok:
-        ok = _check_second_factor(username, code, now)
+    # scrypt blockiert ~100 ms und 32 MiB: aus der Ereignisschleife auslagern
+    # und die Zahl gleichzeitiger Hashes begrenzen.
+    async with request.app.state.login_hash_sem:
+        ok = await run_in_threadpool(accounts.check_password, username, password)
+        if ok:
+            ok = await run_in_threadpool(_check_second_factor, username, code, now)
     if not ok:
-        throttle.fail(key, now=now)
         return _fail()
 
     throttle.reset(key)
@@ -151,5 +161,6 @@ def install_login(
     app.state.login_sessions = store
     app.state.login_throttle = LoginThrottle(clock=clock)
     app.state.login_clock = clock
+    app.state.login_hash_sem = asyncio.Semaphore(2)
     app.include_router(router)
     return store

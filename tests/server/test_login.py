@@ -390,3 +390,75 @@ def test_bind_safety_allows_non_loopback_with_login():
     with pytest.raises(SystemExit):
         check_bind_safety("0.0.0.0", api_key="")
     check_bind_safety("0.0.0.0", api_key="", login_enabled=True)
+
+
+def test_parallel_burst_cannot_exceed_five_hash_evaluations(box, clock, monkeypatch):
+    import asyncio
+
+    import httpx
+
+    app, _ = make_app(clock=clock)
+    calls = []
+    real = accounts.check_password
+
+    def counting(u, p):
+        calls.append(1)
+        return real(u, p)
+
+    monkeypatch.setattr(accounts, "check_password", counting)
+
+    async def run():
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://t") as c:
+            body = {"username": "anna", "password": "falsches passwort 99", "code": "1"}
+            rs = await asyncio.gather(*[c.post("/auth/login", json=body) for _ in range(20)])
+            return [r.status_code for r in rs]
+
+    codes = asyncio.run(run())
+    assert len(calls) <= 5
+    assert codes.count(401) <= 5
+    assert codes.count(429) >= 15
+
+
+def test_event_loop_stays_responsive_during_slow_hash(box, clock, monkeypatch):
+    import asyncio
+    import time
+
+    import httpx
+
+    app, _ = make_app(clock=clock)
+
+    def slow(u, p):
+        time.sleep(1.0)
+        return False
+
+    monkeypatch.setattr(accounts, "check_password", slow)
+
+    async def run():
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://t") as c:
+            body = {"username": "anna", "password": PW, "code": "000000"}
+            task = asyncio.create_task(c.post("/auth/login", json=body))
+            await asyncio.sleep(0.1)
+            t0 = time.monotonic()
+            r = await c.get("/health")
+            dt = time.monotonic() - t0
+            await task
+            return r.status_code, dt
+
+    status, dt = asyncio.run(run())
+    assert status == 200
+    assert dt < 0.5
+
+
+def test_login_requires_json_content_type(app_client):
+    client, _, box, clock = app_client
+    code = totp.totp_now(box["secret"], clock())
+    raw = '{"username": "anna", "password": "%s", "code": "%s"}' % (PW, code)
+    r = client.post(
+        "/auth/login",
+        content=raw.encode("utf-8"),
+        headers={"content-type": "text/plain"},
+    )
+    assert r.status_code == 415
+    assert "set-cookie" not in r.headers

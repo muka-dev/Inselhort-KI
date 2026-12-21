@@ -528,6 +528,7 @@ def create_app(
     # Login (Passwort + TOTP, Ebene 3): Routen, Sitzungsspeicher
     _login_cfg = getattr(getattr(config, "security", None), "login", None)
     login_sessions = None
+    app.state.login_sessions = None  # einzige Quelle für HTTP und WebSocket
     if getattr(_login_cfg, "enabled", False) is True:
         from openjarvis.server.login_routes import install_login
 

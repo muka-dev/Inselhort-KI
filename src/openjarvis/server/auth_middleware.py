@@ -8,7 +8,6 @@ import os
 import secrets
 from http.cookies import CookieError, SimpleCookie
 
-from openjarvis.security.sessions import SessionStore
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 from starlette.responses import JSONResponse
@@ -224,8 +223,7 @@ def _offered_websocket_auth(websocket) -> tuple[str, str | None]:  # noqa: ANN00
 
 def _login_sessions(websocket):  # noqa: ANN001
     state = getattr(getattr(websocket, "app", None), "state", None)
-    sessions = getattr(state, "login_sessions", None)
-    return sessions if isinstance(sessions, SessionStore) else None
+    return getattr(state, "login_sessions", None)
 
 
 def _session_cookie_valid(websocket, sessions) -> bool:  # noqa: ANN001
