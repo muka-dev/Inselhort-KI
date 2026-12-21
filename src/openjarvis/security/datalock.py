@@ -237,6 +237,11 @@ def lock(*, data_dir: Path | None = None) -> int:
     return count
 
 
+def is_initialised(data_dir: Path | None = None) -> bool:
+    """Ist der Datentresor eingerichtet (Schlüsseldatei vorhanden)?"""
+    return (_dir(data_dir) / KEY_FILE).exists()
+
+
 def is_locked(data_dir: Path | None = None) -> bool:
     d = _dir(data_dir)
     return d.is_dir() and any(_is_enc(p.name) for p in d.iterdir() if p.is_file())

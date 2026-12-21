@@ -54,3 +54,8 @@ def unlock() -> None:
 def status() -> None:
     """Zeigt, ob die Daten gesperrt sind."""
     click.echo("GESPERRT" if dl.is_locked() else "ENTSPERRT")
+    from openjarvis.security.idle_lock import last_autolock_failure
+
+    fehler = last_autolock_failure()
+    if fehler:
+        click.echo(f"Letzte Auto-Sperre fehlgeschlagen: {fehler}", err=True)

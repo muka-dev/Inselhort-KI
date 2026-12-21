@@ -111,11 +111,19 @@ def test_watch_schedules_lock_and_shuts_down(home, monkeypatch):
     monkeypatch.setattr(il, "_spawn_lock_after_exit", lambda: spawned.append(1))
     idle = IdleLock(1, clock=lambda: 100.0)
     idle._last = 0.0
-    asyncio.run(il.watch(idle, lambda: stopped.append(1), interval=0.01))
-    assert spawned == [1] and stopped == [1]
+    async def run():
+        try:
+            await asyncio.wait_for(
+                il.watch(idle, lambda: stopped.append(1), interval=0.01), 0.05
+            )
+        except asyncio.TimeoutError:
+            pass
+
+    asyncio.run(run())
+    assert spawned[:1] == [1] and stopped[:1] == [1]
 
 
-def test_wait_and_lock_locks_after_process_gone(home):
+def test_wait_and_lock_locks_after_process_gone(home, monkeypatch):
     import subprocess
     import sys
 
@@ -125,5 +133,193 @@ def test_wait_and_lock_locks_after_process_gone(home):
     dl.init("passphrase eins", data_dir=home)
     p = subprocess.Popen([sys.executable, "-c", "pass"])
     p.wait()
+    monkeypatch.setattr(il, "_server_running", lambda: False)
     il._wait_and_lock(p.pid)
     assert dl.is_locked(home)
+
+
+# ---- Fix-Runde 1 ----------------------------------------------------------
+
+
+def _vault(home):
+    (home / "a.db").write_bytes(b"GEHEIM")
+    dl.init("passphrase eins", data_dir=home)
+
+
+def test_is_initialised(home):
+    assert dl.is_initialised() is False
+    _vault(home)
+    assert dl.is_initialised() is True
+
+
+def test_wait_deadline_aborts_without_lock(home, monkeypatch):
+    from openjarvis.security import idle_lock as il
+
+    _vault(home)
+    monkeypatch.setattr(il, "_process_alive", lambda pid, started: True)
+    monkeypatch.setattr(il.time, "sleep", lambda s: None)
+    t = iter(range(0, 10000, 100))
+    monkeypatch.setattr(il.time, "monotonic", lambda: next(t))
+    assert il._wait_and_lock(123, deadline=300) is False
+    assert not dl.is_locked(home)
+    assert "noch aktiv" in il.last_autolock_failure()
+
+
+def test_lock_aborted_when_new_server_appears(home, monkeypatch):
+    from openjarvis.security import idle_lock as il
+
+    _vault(home)
+    monkeypatch.setattr(il, "_process_alive", lambda pid, started: False)
+    monkeypatch.setattr(il, "_server_running", lambda: True)
+    assert il._wait_and_lock(123) is False
+    assert not dl.is_locked(home)
+    assert "Server" in il.last_autolock_failure()
+
+
+def test_already_locked_no_second_lock(home, monkeypatch):
+    from openjarvis.security import idle_lock as il
+
+    _vault(home)
+    dl.lock(data_dir=home)
+    calls = []
+    monkeypatch.setattr(il, "_process_alive", lambda pid, started: False)
+    monkeypatch.setattr(il, "_server_running", lambda: False)
+    monkeypatch.setattr(dl, "lock", lambda **k: calls.append(1))
+    assert il._wait_and_lock(123) is True
+    assert calls == []
+
+
+def test_permanent_datalock_error_single_attempt_and_log(home, monkeypatch):
+    from openjarvis.security import idle_lock as il
+
+    _vault(home)
+    calls = []
+
+    def boom(**k):
+        calls.append(1)
+        raise dl.DatalockError("Schlüsseldatei beschädigt")
+
+    monkeypatch.setattr(il, "_process_alive", lambda pid, started: False)
+    monkeypatch.setattr(il, "_server_running", lambda: False)
+    monkeypatch.setattr(dl, "lock", boom)
+    monkeypatch.setattr(il.time, "sleep", lambda s: None)
+    assert il._wait_and_lock(123) is False
+    assert calls == [1]
+    assert "beschädigt" in il.last_autolock_failure()
+    assert (home / "datalock-autolock.log").exists()
+
+
+def test_oserror_is_retried_then_success_clears_failure(home, monkeypatch):
+    from openjarvis.security import idle_lock as il
+
+    _vault(home)
+    real = dl.lock
+    n = [0]
+
+    def flaky(**k):
+        n[0] += 1
+        if n[0] < 3:
+            raise PermissionError("belegt")
+        return real(**k)
+
+    monkeypatch.setattr(il, "_process_alive", lambda pid, started: False)
+    monkeypatch.setattr(il, "_server_running", lambda: False)
+    monkeypatch.setattr(dl, "lock", flaky)
+    monkeypatch.setattr(il.time, "sleep", lambda s: None)
+    assert il._wait_and_lock(123) is True
+    assert n[0] == 3 and dl.is_locked(home)
+    assert il.last_autolock_failure() is None
+
+
+def test_watch_rearms_after_shutdown_did_not_happen(home, monkeypatch):
+    import asyncio
+
+    from openjarvis.security import idle_lock as il
+
+    _vault(home)
+    monkeypatch.setattr(il, "_spawn_lock_after_exit", lambda: None)
+    t = [0.0]
+
+    def clock():
+        t[0] += 6.0  # Zeit vergeht bei jedem Blick
+        return t[0]
+
+    idle = IdleLock(10, clock=clock)
+    stops = []
+
+    def stop():
+        stops.append(1)  # Server läuft trotzdem weiter
+
+    async def run():
+        task = asyncio.create_task(il.watch(idle, stop, interval=0.01))
+        await asyncio.sleep(0.1)
+        done = task.done()
+        task.cancel()
+        return done
+
+    assert asyncio.run(run()) is False  # watch läuft weiter
+    assert len(stops) >= 2
+
+
+def test_inflight_blocks_expiry():
+    t = [0.0]
+    idle = IdleLock(10, clock=lambda: t[0])
+    idle.begin()
+    t[0] = 1000.0
+    assert idle.expired() is False
+    idle.end()
+    assert idle.expired(now=1000.0) is False  # end() zählt als Aktivität
+    assert idle.expired(now=1010.0) is True
+
+
+def test_streaming_request_counts_as_inflight():
+    from starlette.responses import StreamingResponse
+
+    t = [0.0]
+    idle = IdleLock(10, clock=lambda: t[0])
+    seen = []
+
+    async def gen():
+        t[0] = 500.0
+        seen.append(idle.expired())
+        yield b"a"
+
+    async def stream(request):
+        return StreamingResponse(gen())
+
+    app = Starlette(routes=[Route("/s", stream)])
+    app.add_middleware(IdleLockMiddleware, idle=idle)
+    TestClient(app).get("/s")
+    assert seen == [False]
+    assert idle.inflight == 0
+
+
+def test_inflight_decrements_on_exception():
+    async def bad(request):
+        raise RuntimeError("kaputt")
+
+    app = Starlette(routes=[Route("/b", bad)])
+    idle = IdleLock(10)
+    app.add_middleware(IdleLockMiddleware, idle=idle)
+    with pytest.raises(RuntimeError):
+        TestClient(app).get("/b")
+    assert idle.inflight == 0
+
+
+def test_websocket_counts_until_close():
+    from starlette.routing import WebSocketRoute
+
+    idle = IdleLock(10)
+    during = []
+
+    async def ws(websocket):
+        await websocket.accept()
+        during.append(idle.inflight)
+        await websocket.close()
+
+    app = Starlette(routes=[WebSocketRoute("/w", ws)])
+    app.add_middleware(IdleLockMiddleware, idle=idle)
+    with TestClient(app).websocket_connect("/w"):
+        pass
+    assert during == [1]
+    assert idle.inflight == 0
