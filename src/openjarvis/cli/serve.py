@@ -755,7 +755,18 @@ def serve(
 
     from openjarvis.server.auth_middleware import check_bind_safety
 
-    check_bind_safety(bind_host, api_key=api_key)
+    _login_on = bool(
+        getattr(getattr(config.security, "login", None), "enabled", False)
+    )
+    check_bind_safety(bind_host, api_key=api_key, login_enabled=_login_on)
+    if _login_on:
+        from openjarvis.security import accounts as _accounts
+
+        if not _accounts._read()["users"]:
+            console.print(
+                "[yellow]Login ist aktiv, aber es gibt noch keinen Benutzer. "
+                "Anlegen: jarvis auth-user create <name>[/yellow]"
+            )
 
     # Log credential status at startup
     from openjarvis.core.credentials import TOOL_CREDENTIALS, get_credential_status

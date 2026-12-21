@@ -1,0 +1,155 @@
+"""Login-Routen: Passwort + TOTP (oder Wiederherstellungscode) → Sitzungs-Cookie.
+
+Die Fehlermeldung ist für falschen Benutzer, falsches Passwort und falschen
+Code identisch. Die Sperre (5 Fehlversuche je Benutzername, 300 s) wird VOR dem
+Passwort-Hashing geprüft, damit Gesperrte keine Rechenlast erzeugen.
+"""
+
+from __future__ import annotations
+
+import logging
+import time
+from typing import Any, Callable
+
+from fastapi import APIRouter, FastAPI, Request
+from fastapi.responses import JSONResponse
+
+from openjarvis.core.paths import get_config_dir
+from openjarvis.security import accounts, totp
+from openjarvis.security.sessions import LoginThrottle, SessionStore
+from openjarvis.server.auth_middleware import SESSION_COOKIE, csrf_ok
+
+logger = logging.getLogger(__name__)
+
+FAIL_MESSAGE = "Anmeldung fehlgeschlagen."
+LOCK_MESSAGE = "Zu viele Fehlversuche. Bitte später erneut versuchen."
+_MAX_BODY_FIELD = 4096
+
+router = APIRouter()
+
+
+def totp_state_file(username: str):
+    """Je Benutzer eigene 2FA-Datei; der Name ist durch ``valid_username`` geprüft."""
+    return get_config_dir() / f"totp-{username}.json"
+
+
+def _clock(request: Request) -> float:
+    return request.app.state.login_clock()
+
+
+def _fail(status: int = 401, message: str = FAIL_MESSAGE, **headers: str):
+    return JSONResponse({"detail": message}, status_code=status, headers=headers)
+
+
+def _is_https(request: Request) -> bool:
+    proto = request.headers.get("x-forwarded-proto", "").split(",")[0].strip().lower()
+    return request.url.scheme == "https" or proto == "https"
+
+
+def _normalize_code(code: str) -> str:
+    return code.strip().replace(" ", "")
+
+
+def _check_second_factor(username: str, code: str, now: float) -> bool:
+    """TOTP (6 Ziffern) oder Wiederherstellungscode (10 Hex-Zeichen)."""
+    state = totp_state_file(username)
+    compact = _normalize_code(code)
+    try:
+        if len(compact) == totp.TOTP_DIGITS and compact.isascii() and compact.isdigit():
+            totp.verify(state, compact, now=now)
+        else:
+            totp.use_recovery_code(state, compact, now=now)
+    except totp.TotpError:
+        return False
+    return True
+
+
+@router.post("/auth/login")
+async def login(request: Request):
+    try:
+        body: Any = await request.json()
+    except Exception:  # noqa: BLE001 - kaputter Body
+        return _fail(400, "Ungültige Anfrage.")
+    if not isinstance(body, dict):
+        return _fail(400, "Ungültige Anfrage.")
+
+    def _text(key: str) -> str:
+        v = body.get(key)
+        return v[:_MAX_BODY_FIELD] if isinstance(v, str) else ""
+
+    username, password, code = _text("username"), _text("password"), _text("code")
+    now = _clock(request)
+    throttle: LoginThrottle = request.app.state.login_throttle
+    # Schlüssel der Sperre: Benutzername; ungültige Namen teilen sich einen Eimer,
+    # damit der Speicher nicht mit Zufallsnamen wächst.
+    key = username if accounts.valid_username(username) else "\0ungültig"
+
+    remaining = throttle.locked_for(key, now=now)
+    if remaining:
+        return _fail(429, LOCK_MESSAGE, **{"Retry-After": str(remaining)})
+
+    ok = accounts.check_password(username, password)
+    if ok:
+        ok = _check_second_factor(username, code, now)
+    if not ok:
+        throttle.fail(key, now=now)
+        return _fail()
+
+    throttle.reset(key)
+    sessions: SessionStore = request.app.state.login_sessions
+    token = sessions.create(username, now=now)
+    response = JSONResponse({"username": username})
+    response.set_cookie(
+        SESSION_COOKIE,
+        token,
+        max_age=int(sessions.session_seconds),
+        httponly=True,
+        samesite="strict",
+        secure=_is_https(request),
+        path="/",
+    )
+    return response
+
+
+@router.post("/auth/logout")
+async def logout(request: Request):
+    if not csrf_ok(request):
+        return _fail(403, "CSRF-Prüfung fehlgeschlagen")
+    sessions: SessionStore = request.app.state.login_sessions
+    sessions.revoke(request.cookies.get(SESSION_COOKIE, ""))
+    response = JSONResponse({"ok": True})
+    response.delete_cookie(SESSION_COOKIE, path="/", httponly=True, samesite="strict")
+    return response
+
+
+@router.get("/auth/status")
+async def status(request: Request):
+    sessions: SessionStore = request.app.state.login_sessions
+    token = request.cookies.get(SESSION_COOKIE, "")
+    valid = bool(token) and sessions.valid(token, now=_clock(request))
+    return {
+        "login_enabled": True,
+        "authenticated": valid,
+        "username": sessions.username_for(token, now=_clock(request)) if valid else None,
+    }
+
+
+def install_login(
+    app: FastAPI,
+    *,
+    session_hours: float = 8,
+    idle_minutes: float = 30,
+    clock: Callable[[], float] | None = None,
+) -> SessionStore:
+    """Sitzungsspeicher, Sperre und Routen an die App hängen."""
+    clock = clock or time.time
+    store = SessionStore(
+        session_seconds=float(session_hours) * 3600,
+        idle_seconds=float(idle_minutes) * 60,
+        clock=clock,
+    )
+    app.state.login_sessions = store
+    app.state.login_throttle = LoginThrottle(clock=clock)
+    app.state.login_clock = clock
+    app.include_router(router)
+    return store

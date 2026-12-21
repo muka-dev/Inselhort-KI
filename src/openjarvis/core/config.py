@@ -1475,6 +1475,15 @@ class CapabilitiesConfig:
 
 
 @dataclass(slots=True)
+class LoginConfig:
+    """Login mit Passwort und TOTP für Oberfläche und API (``[security.login]``)."""
+
+    enabled: bool = False
+    session_hours: float = 8
+    idle_minutes: float = 30
+
+
+@dataclass(slots=True)
 class SecurityConfig:
     """Security guardrails settings."""
 
@@ -1507,6 +1516,7 @@ class SecurityConfig:
     idle_lock_minutes: int = 30
     # True: Serverstart bricht ab, wenn die Systemplatte unverschlüsselt ist.
     require_disk_encryption: bool = False
+    login: LoginConfig = field(default_factory=LoginConfig)
 
 
 # ---------------------------------------------------------------------------
@@ -2568,6 +2578,7 @@ __all__ = [
     "BlueBubblesChannelConfig",
     "BrowserConfig",
     "CapabilitiesConfig",
+    "LoginConfig",
     "ChannelConfig",
     "ConfigurationError",
     "DEFAULT_CONFIG_DIR",

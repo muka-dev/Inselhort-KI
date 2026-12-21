@@ -525,13 +525,30 @@ def create_app(
 
         app.add_middleware(IdleLockMiddleware, idle=app.state.idle_lock)
 
-    # API key authentication middleware
-    if api_key:
+    # Login (Passwort + TOTP, Ebene 3): Routen, Sitzungsspeicher
+    _login_cfg = getattr(getattr(config, "security", None), "login", None)
+    login_sessions = None
+    if getattr(_login_cfg, "enabled", False) is True:
+        from openjarvis.server.login_routes import install_login
+
+        login_sessions = install_login(
+            app,
+            session_hours=getattr(_login_cfg, "session_hours", 8),
+            idle_minutes=getattr(_login_cfg, "idle_minutes", 30),
+        )
+
+    # API key / session authentication middleware
+    if api_key or login_sessions is not None:
         try:
             from openjarvis.server.auth_middleware import AuthMiddleware
 
-            app.add_middleware(AuthMiddleware, api_key=api_key)
+            app.add_middleware(
+                AuthMiddleware, api_key=api_key, sessions=login_sessions
+            )
         except Exception as exc:
+            if login_sessions is not None:
+                # Login ohne Schutzschicht wäre offen: lieber nicht starten.
+                raise
             logger.debug("Auth middleware init skipped: %s", exc)
 
     # Register CORS last so it is the outermost middleware. In addition to
