@@ -20,7 +20,12 @@ _OFF = ("schutz deaktiviert", "protection off")
 
 def _default_runner(cmd: list[str]) -> str:
     res = subprocess.run(  # noqa: S603
-        cmd, capture_output=True, text=True, timeout=20, check=False
+        cmd,
+        capture_output=True,
+        text=True,
+        errors="replace",
+        timeout=20,
+        check=False,
     )
     if res.returncode != 0:
         raise OSError(res.stderr.strip() or res.stdout.strip() or "Fehler")
