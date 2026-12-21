@@ -1505,6 +1505,8 @@ class SecurityConfig:
     capabilities: CapabilitiesConfig = field(default_factory=CapabilitiesConfig)
     # Minuten ohne Anfrage bis zur Auto-Sperre des Datentresors; 0 = aus.
     idle_lock_minutes: int = 30
+    # True: Serverstart bricht ab, wenn die Systemplatte unverschlüsselt ist.
+    require_disk_encryption: bool = False
 
 
 # ---------------------------------------------------------------------------

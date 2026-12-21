@@ -236,6 +236,22 @@ def serve(
 
     check_startup_gate()
 
+    # Plattenverschlüsselung (Ebene 1): warnen, bei Schalter abbrechen.
+    from openjarvis.security.disk_check import disk_encrypted, enforce
+
+    _disk_warning = enforce(
+        disk_encrypted(),
+        bool(
+            getattr(
+                getattr(load_config(), "security", None),
+                "require_disk_encryption",
+                False,
+            )
+        ),
+    )
+    if _disk_warning:
+        console.print(f"[yellow]{_disk_warning}[/yellow]")
+
     # Tool credentials saved through the browser UI live in the OpenJarvis
     # credential store. Restore them before engines and tools are constructed
     # so availability checks and tool instances see the same environment.

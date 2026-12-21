@@ -54,6 +54,9 @@ def unlock() -> None:
 def status() -> None:
     """Zeigt, ob die Daten gesperrt sind."""
     click.echo("GESPERRT" if dl.is_locked() else "ENTSPERRT")
+    from openjarvis.security.disk_check import disk_encrypted, status_text
+
+    click.echo(f"Plattenverschlüsselung: {status_text(disk_encrypted())}")
     from openjarvis.security.idle_lock import last_autolock_failure
 
     fehler = last_autolock_failure()
