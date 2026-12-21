@@ -28,6 +28,14 @@ wird der Klartext per Umbenennung in ``<name>.shred`` abgesetzt, mit Nullen
 * ``.enc.tmp`` ist immer unvollständig und wird verworfen.
 * ``.shred`` ist nur Rest eines Überschreibens und wird vernichtet.
 
+Host-Bindung (Ebene 5): ``init`` speichert den Fingerabdruck des Rechners
+(``host_fp``). Weicht er beim ``unlock`` ab, ist zusätzlich ein gültiger
+Betreiber-2FA-Code nötig; danach wird neu gebunden und in ``hostbind.log``
+protokolliert. Das ist eine Richtlinienprüfung neben den Daten, KEINE
+kryptografische Bindung: Wer Plattenabbild und Passphrase hat, kann die
+Schlüsseldatei ändern (siehe ``hostbind``). Alte Schlüsseldateien ohne
+``host_fp`` werden beim ersten erfolgreichen ``unlock`` gebunden.
+
 Hinweis: Überschreiben mit Nullen ist auf SSDs und Journaling-Dateisystemen
 NICHT verlässlich. Die Plattenverschlüsselung (Ebene 1) bleibt Pflicht.
 """
@@ -50,6 +58,8 @@ from cryptography.hazmat.primitives.asymmetric.x25519 import (
 )
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+
+from openjarvis.security import hostbind
 
 MAGIC = b"OJLK1"
 KEY_FILE = "datalock-key.json"
@@ -129,7 +139,8 @@ def init(passphrase: str, *, data_dir: Path | None = None) -> None:
     nonce = secrets.token_bytes(12)
     wrapped = AESGCM(_kek(pw, salt)).encrypt(nonce, raw, pub)
     state = {
-        "version": 1,
+        "version": 2,
+        "host_fp": hostbind.host_fingerprint(),
         "public": _b64(pub),
         "public_sha256": hashlib.sha256(pub).hexdigest(),
         "salt": _b64(salt),
@@ -262,8 +273,58 @@ def _decrypt(raw: bytes, name: str, priv: X25519PrivateKey, vault_pub: bytes) ->
         ) from exc
 
 
-def unlock(passphrase: str, *, data_dir: Path | None = None) -> int:
-    """Entschlüsselt alle ``*.enc``; prüft vorher alles, bevor Dateien entstehen."""
+HOST_MSG = (
+    "Dieses System läuft auf anderer Hardware als zuvor. "
+    "Zum Entsperren wird zusätzlich der 2FA-Code benötigt."
+)
+
+
+def host_state(
+    data_dir: Path | None = None, *, fingerprint: str | None = None
+) -> str:
+    """'gebunden', 'anderer Host' oder 'ungebunden' (alte Schlüsseldatei)."""
+    stored = _read_key(_dir(data_dir)).get("host_fp")
+    if not isinstance(stored, str) or not stored:
+        return "ungebunden"
+    fp = hostbind.host_fingerprint() if fingerprint is None else fingerprint
+    return "gebunden" if stored == fp else "anderer Host"
+
+
+def needs_host_code(
+    data_dir: Path | None = None, *, fingerprint: str | None = None
+) -> bool:
+    """Braucht ``unlock`` auf diesem Rechner zusätzlich den 2FA-Code?"""
+    return host_state(data_dir, fingerprint=fingerprint) == "anderer Host"
+
+
+def _verify_operator_code(code: str | None) -> None:
+    from openjarvis.core.paths import get_config_dir
+    from openjarvis.security import totp as _totp
+
+    if not code or not str(code).strip():
+        raise DatalockError(HOST_MSG)
+    try:
+        _totp.verify(
+            get_config_dir() / "restricted-tools-2fa.json",
+            str(code),
+            setup_hint="Zuerst 'jarvis restricted-tools setup'.",
+        )
+    except _totp.TotpError as exc:
+        raise DatalockError(str(exc)) from exc
+
+
+def unlock(
+    passphrase: str,
+    *,
+    data_dir: Path | None = None,
+    code: str | None = None,
+    fingerprint: str | None = None,
+) -> int:
+    """Entschlüsselt alle ``*.enc``; prüft vorher alles, bevor Dateien entstehen.
+
+    Reihenfolge: Passphrase (ohne Dateiänderung) → Host/2FA → Entschlüsseln.
+    ``fingerprint`` ist nur für Tests gedacht.
+    """
     pw = _check_pass(passphrase)
     d = _dir(data_dir)
     key = _read_key(d)
@@ -275,6 +336,11 @@ def unlock(passphrase: str, *, data_dir: Path | None = None) -> int:
         priv = X25519PrivateKey.from_private_bytes(raw_priv)
     except (InvalidTag, ValueError) as exc:
         raise DatalockError("Falsche Passphrase.") from exc
+    fp = hostbind.host_fingerprint() if fingerprint is None else fingerprint
+    stored = key.get("host_fp") if isinstance(key.get("host_fp"), str) else ""
+    moved = bool(stored) and stored != fp
+    if moved:
+        _verify_operator_code(code)
     encs = sorted(p for p in d.iterdir() if p.is_file() and _is_enc(p.name))
     # Vorprüfung: alles entschlüsseln, Konflikte erkennen, noch nichts schreiben.
     plain: list[tuple[Path, Path, bytes]] = []
@@ -297,6 +363,17 @@ def unlock(passphrase: str, *, data_dir: Path | None = None) -> int:
         if not target.exists():
             _write_atomic(target, data)
         e.unlink()
+    if stored != fp:  # Umzug (nach 2FA) oder erste Bindung einer alten Datei
+        key["version"] = max(int(key.get("version", 1)), 2)
+        key["host_fp"] = fp
+        _write_atomic(d / KEY_FILE, json.dumps(key).encode("utf-8"))
+        if moved:
+            from openjarvis.core.paths import get_config_dir
+
+            try:
+                hostbind.write_log(get_config_dir(), stored, fp)
+            except OSError:  # pragma: no cover - Protokoll darf Entsperren nicht kippen
+                pass
     return len(plain)
 
 
