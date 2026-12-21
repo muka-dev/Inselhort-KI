@@ -173,6 +173,7 @@ describe('apiFetch', () => {
 
     expect(fetchMock).toHaveBeenCalledWith('https://jarvis.example/api/digest', {
       headers: { Authorization: 'Bearer sk-local-123' },
+      credentials: 'include',
     });
   });
 
@@ -188,6 +189,7 @@ describe('apiFetch', () => {
 
     expect(fetchMock).toHaveBeenCalledWith('https://jarvis.example/api/digest/audio', {
       headers: { Authorization: 'Bearer sk-local-123' },
+      credentials: 'include',
     });
   });
 
@@ -239,6 +241,7 @@ describe('apiFetch', () => {
       await apiFetch('/api/digest/audio');
       expect(fetchMock).toHaveBeenCalledWith('/api/digest/audio', {
         headers: { Authorization: 'Bearer page-api-key' },
+        credentials: 'include',
       });
       await expect(apiFetch('https://other.example/audio')).rejects.toThrow();
       expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -262,6 +265,7 @@ describe('apiFetch', () => {
         'Custom-Header': '1',
         Authorization: 'Bearer sk-local-123',
       },
+      credentials: 'include',
     });
   });
 });
@@ -287,7 +291,9 @@ describe('managed agent channels', () => {
         headers: {
           'Content-Type': 'application/json',
           Authorization: 'Bearer test-key',
+          'X-OpenJarvis-CSRF': '1',
         },
+        credentials: 'include',
         body: JSON.stringify({
           channel_type: 'sendblue',
           config: { phone: '+15555550123' },
@@ -305,7 +311,11 @@ describe('managed agent channels', () => {
 
     expect(fetchMock).toHaveBeenCalledWith(
       'https://jarvis.example/v1/managed-agents/agent-1/channels/binding-1',
-      { method: 'DELETE', headers: { Authorization: 'Bearer test-key' } },
+      {
+        method: 'DELETE',
+        headers: { Authorization: 'Bearer test-key', 'X-OpenJarvis-CSRF': '1' },
+        credentials: 'include',
+      },
     );
   });
 });
@@ -325,7 +335,7 @@ describe('tool credentials', () => {
     });
     expect(fetchMock).toHaveBeenCalledWith(
       '/v1/tools/web_search/credentials/status',
-      { headers: {} },
+      { headers: {}, credentials: 'include' },
     );
   });
 
@@ -339,7 +349,8 @@ describe('tool credentials', () => {
 
     expect(fetchMock).toHaveBeenCalledWith('/v1/tools/web_search/credentials', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'X-OpenJarvis-CSRF': '1' },
+      credentials: 'include',
       body: JSON.stringify({ TAVILY_API_KEY: 'tvly-test' }),
     });
   });
@@ -352,7 +363,11 @@ describe('tool credentials', () => {
 
     expect(fetchMock).toHaveBeenCalledWith(
       '/v1/tools/web_search/credentials/TAVILY_API_KEY',
-      { method: 'DELETE', headers: {} },
+      {
+        method: 'DELETE',
+        headers: { 'X-OpenJarvis-CSRF': '1' },
+        credentials: 'include',
+      },
     );
   });
 });

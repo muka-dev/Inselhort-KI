@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate, useLocation } from 'react-router';
 import {
   MessageSquare,
@@ -17,11 +17,13 @@ import {
   Loader2,
   ScrollText,
   Database,
+  LogOut,
 } from 'lucide-react';
 import { ConversationList } from './ConversationList';
 import { BrandLogo } from '../BrandLogo';
 import { SHOW_CLOUD_SOURCES } from '../../lib/brand';
 import { useAppStore } from '../../lib/store';
+import { getAuthStatus, logout } from '../../lib/session';
 
 export function Sidebar() {
   const navigate = useNavigate();
@@ -39,6 +41,13 @@ export function Sidebar() {
 
   const settings = useAppStore((s) => s.settings);
   const updateSettings = useAppStore((s) => s.updateSettings);
+
+  const [canLogout, setCanLogout] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    getAuthStatus().then((st) => { if (alive) setCanLogout(st.loginEnabled && st.authenticated); });
+    return () => { alive = false; };
+  }, []);
 
   const ThemeIcon = settings.theme === 'light' ? Sun : settings.theme === 'dark' ? Moon : Monitor;
   const nextTheme = settings.theme === 'light' ? 'dark' : settings.theme === 'dark' ? 'system' : 'light';
@@ -116,6 +125,19 @@ export function Sidebar() {
               >
                 <ThemeIcon size={16} />
               </button>
+              {canLogout && (
+                <button
+                  onClick={() => { void logout(); }}
+                  className="p-2 rounded-lg transition-colors cursor-pointer"
+                  style={{ color: 'var(--color-text-secondary)' }}
+                  onMouseEnter={(e) => (e.currentTarget.style.background = 'var(--color-bg-tertiary)')}
+                  onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
+                  title="Abmelden"
+                  aria-label="Abmelden"
+                >
+                  <LogOut size={16} />
+                </button>
+              )}
               <button
                 onClick={handleNewChat}
                 className="p-2 rounded-lg transition-colors cursor-pointer"
