@@ -1,0 +1,258 @@
+"""Datentresor (Ebene 2): Datenbanken der Box im Ruhezustand verschlüsseln.
+
+Aufbau: ``init`` erzeugt ein X25519-Schlüsselpaar. Der öffentliche Schlüssel
+liegt im Klartext in ``datalock-key.json``, der private ist mit AES-256-GCM
+unter einem per scrypt aus der Passphrase abgeleiteten Schlüssel verpackt.
+``lock`` braucht deshalb KEINE Passphrase (Auto-Sperre ist möglich); nur
+``unlock`` braucht sie.
+
+Dateiformat ``<name>.enc``::
+
+    b"OJLK1" + ephemerer öffentlicher Schlüssel (32) + Nonce (12)
+    + AES-256-GCM(Klartext) + Tag
+
+Der Schlüssel entsteht je Datei per ECDH (ephemeral ↔ Tresor-Schlüssel) und
+HKDF-SHA256; der Dateiname ist als Zusatzdaten (AAD) gebunden.
+
+Abbruchsicherheit (Stromausfall): Je Datei wird erst ``<name>.enc.tmp``
+geschrieben und per fsync gesichert, dann per ``replace`` aktiviert. Erst danach
+wird der Klartext per Umbenennung in ``<name>.shred`` abgesetzt, mit Nullen
+überschrieben und gelöscht. Regeln beim erneuten Lauf:
+
+* Klartext UND ``.enc`` vorhanden: der Klartext gilt (er ist nie halb
+  überschrieben, weil das Überschreiben nur an ``.shred`` geschieht) und wird
+  neu verschlüsselt.
+* ``.enc.tmp`` ist immer unvollständig und wird verworfen.
+* ``.shred`` ist nur Rest eines Überschreibens und wird vernichtet.
+
+Hinweis: Überschreiben mit Nullen ist auf SSDs und Journaling-Dateisystemen
+NICHT verlässlich. Die Plattenverschlüsselung (Ebene 1) bleibt Pflicht.
+"""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import os
+import secrets
+from pathlib import Path
+
+from cryptography.exceptions import InvalidTag
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric.x25519 import (
+    X25519PrivateKey,
+    X25519PublicKey,
+)
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+
+MAGIC = b"OJLK1"
+KEY_FILE = "datalock-key.json"
+SUFFIXES = (".db", ".db-wal", ".db-shm")
+_HKDF_INFO = b"inselhort-datalock-v1"
+_SCRYPT = {"n": 2**15, "r": 8, "p": 1}
+_HEADER = len(MAGIC) + 32 + 12
+
+
+class DatalockError(RuntimeError):
+    """Datentresor-Aktion fehlgeschlagen."""
+
+
+def _dir(data_dir: Path | None) -> Path:
+    if data_dir is not None:
+        return Path(data_dir)
+    from openjarvis.core.paths import get_config_dir
+
+    return get_config_dir()
+
+
+def _b64(b: bytes) -> str:
+    return base64.b64encode(b).decode("ascii")
+
+
+def _check_pass(passphrase: str) -> bytes:
+    if not isinstance(passphrase, str) or not passphrase.strip():
+        raise DatalockError("Die Passphrase darf nicht leer sein.")
+    return passphrase.encode("utf-8")
+
+
+def _kek(passphrase: bytes, salt: bytes) -> bytes:
+    return hashlib.scrypt(
+        passphrase, salt=salt, dklen=32, maxmem=128 * 1024 * 1024, **_SCRYPT
+    )
+
+
+def _write_atomic(path: Path, data: bytes) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    with open(tmp, "wb") as fh:
+        fh.write(data)
+        fh.flush()
+        os.fsync(fh.fileno())
+    try:
+        os.chmod(tmp, 0o600)
+    except OSError:  # pragma: no cover - Windows
+        pass
+    tmp.replace(path)
+
+
+def _is_target(name: str) -> bool:
+    return name.endswith(SUFFIXES)
+
+
+def _is_enc(name: str) -> bool:
+    return name.endswith(".enc") and _is_target(name[: -len(".enc")])
+
+
+def init(passphrase: str, *, data_dir: Path | None = None) -> None:
+    """Legt den Tresor-Schlüssel an (einmalig)."""
+    pw = _check_pass(passphrase)
+    d = _dir(data_dir)
+    key_path = d / KEY_FILE
+    if key_path.exists():
+        raise DatalockError("Der Datentresor ist bereits eingerichtet.")
+    priv = X25519PrivateKey.generate()
+    pub = priv.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw
+    )
+    raw = priv.private_bytes(
+        serialization.Encoding.Raw,
+        serialization.PrivateFormat.Raw,
+        serialization.NoEncryption(),
+    )
+    salt = secrets.token_bytes(16)
+    nonce = secrets.token_bytes(12)
+    wrapped = AESGCM(_kek(pw, salt)).encrypt(nonce, raw, pub)
+    state = {
+        "version": 1,
+        "public": _b64(pub),
+        "salt": _b64(salt),
+        "nonce": _b64(nonce),
+        "wrapped": _b64(wrapped),
+        "scrypt": _SCRYPT,
+    }
+    _write_atomic(key_path, json.dumps(state).encode("utf-8"))
+
+
+def _read_key(d: Path) -> dict:
+    try:
+        data = json.loads((d / KEY_FILE).read_text(encoding="utf-8"))
+        for k in ("public", "salt", "nonce", "wrapped"):
+            base64.b64decode(data[k])
+        return data
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise DatalockError(
+            "Datentresor nicht eingerichtet (datalock-key.json fehlt oder defekt). "
+            "Bitte zuerst 'jarvis datalock init' ausführen."
+        ) from exc
+
+
+def _derive(shared: bytes, eph_pub: bytes, vault_pub: bytes) -> bytes:
+    return HKDF(
+        algorithm=hashes.SHA256(),
+        length=32,
+        salt=eph_pub + vault_pub,
+        info=_HKDF_INFO,
+    ).derive(shared)
+
+
+def _encrypt_file(src: Path, dst: Path, vault_pub: bytes) -> None:
+    """Verschlüsselt ``src`` atomar nach ``dst`` (.enc)."""
+    eph = X25519PrivateKey.generate()
+    eph_pub = eph.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw
+    )
+    shared = eph.exchange(X25519PublicKey.from_public_bytes(vault_pub))
+    key = _derive(shared, eph_pub, vault_pub)
+    nonce = secrets.token_bytes(12)
+    ct = AESGCM(key).encrypt(nonce, src.read_bytes(), src.name.encode("utf-8"))
+    _write_atomic(dst, MAGIC + eph_pub + nonce + ct)
+
+
+def _shred(path: Path) -> None:
+    """Überschreibt mit Nullen und löscht (auf SSD nicht verlässlich)."""
+    try:
+        size = path.stat().st_size
+        with open(path, "r+b") as fh:
+            fh.write(b"\x00" * size)
+            fh.flush()
+            os.fsync(fh.fileno())
+    except OSError:  # pragma: no cover - best effort
+        pass
+    path.unlink(missing_ok=True)
+
+
+def lock(*, data_dir: Path | None = None) -> int:
+    """Verschlüsselt alle Datenbankdateien; braucht keine Passphrase."""
+    d = _dir(data_dir)
+    vault_pub = base64.b64decode(_read_key(d)["public"])
+    # Reste früherer Abbrüche
+    for p in d.iterdir():
+        if p.is_file() and p.name.endswith(".enc.tmp"):
+            p.unlink(missing_ok=True)
+        elif p.is_file() and p.name.endswith(".shred"):
+            _shred(p)
+    count = 0
+    for p in sorted(d.iterdir()):
+        if not (p.is_file() and _is_target(p.name)):
+            continue
+        _encrypt_file(p, d / (p.name + ".enc"), vault_pub)
+        shred = p.with_name(p.name + ".shred")
+        p.replace(shred)
+        _shred(shred)
+        count += 1
+    return count
+
+
+def is_locked(data_dir: Path | None = None) -> bool:
+    d = _dir(data_dir)
+    return d.is_dir() and any(_is_enc(p.name) for p in d.iterdir() if p.is_file())
+
+
+def _decrypt(raw: bytes, name: str, priv: X25519PrivateKey, vault_pub: bytes) -> bytes:
+    if len(raw) < _HEADER + 16 or not raw.startswith(MAGIC):
+        raise DatalockError(f"{name}.enc: kein gültiges Tresor-Format.")
+    eph_pub = raw[5:37]
+    nonce = raw[37:49]
+    try:
+        shared = priv.exchange(X25519PublicKey.from_public_bytes(eph_pub))
+        key = _derive(shared, eph_pub, vault_pub)
+        return AESGCM(key).decrypt(nonce, raw[49:], name.encode("utf-8"))
+    except (InvalidTag, ValueError) as exc:
+        raise DatalockError(
+            f"{name}.enc ist beschädigt oder verändert (Prüfung fehlgeschlagen)."
+        ) from exc
+
+
+def unlock(passphrase: str, *, data_dir: Path | None = None) -> int:
+    """Entschlüsselt alle ``*.enc``; prüft vorher alles, bevor Dateien entstehen."""
+    pw = _check_pass(passphrase)
+    d = _dir(data_dir)
+    key = _read_key(d)
+    vault_pub = base64.b64decode(key["public"])
+    try:
+        raw_priv = AESGCM(_kek(pw, base64.b64decode(key["salt"]))).decrypt(
+            base64.b64decode(key["nonce"]), base64.b64decode(key["wrapped"]), vault_pub
+        )
+        priv = X25519PrivateKey.from_private_bytes(raw_priv)
+    except (InvalidTag, ValueError) as exc:
+        raise DatalockError("Falsche Passphrase.") from exc
+    encs = sorted(p for p in d.iterdir() if p.is_file() and _is_enc(p.name))
+    # Vorprüfung: alles entschlüsseln, Konflikte erkennen, noch nichts schreiben.
+    plain: list[tuple[Path, Path, bytes]] = []
+    for e in encs:
+        name = e.name[: -len(".enc")]
+        data = _decrypt(e.read_bytes(), name, priv, vault_pub)
+        target = d / name
+        if target.exists() and target.read_bytes() != data:
+            raise DatalockError(
+                f"{name} existiert bereits mit anderem Inhalt. "
+                "Nichts wurde verändert; bitte manuell klären."
+            )
+        plain.append((e, target, data))
+    for e, target, data in plain:
+        if not target.exists():
+            _write_atomic(target, data)
+        e.unlink()
+    return len(plain)
