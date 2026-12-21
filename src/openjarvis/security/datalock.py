@@ -19,9 +19,12 @@ geschrieben und per fsync gesichert, dann per ``replace`` aktiviert. Erst danach
 wird der Klartext per Umbenennung in ``<name>.shred`` abgesetzt, mit Nullen
 überschrieben und gelöscht. Regeln beim erneuten Lauf:
 
-* Klartext UND ``.enc`` vorhanden: der Klartext gilt (er ist nie halb
-  überschrieben, weil das Überschreiben nur an ``.shred`` geschieht) und wird
-  neu verschlüsselt.
+* Klartext UND ``.enc`` vorhanden: die vorhandene ``.enc`` wird NIE ersetzt
+  (sie könnte die einzige Kopie echter Daten sein, der Klartext z. B. eine
+  frisch angelegte leere Datenbank). Der Klartext wird stattdessen als
+  ``<stamm>.konflikt-<zeit><endung>.enc`` zusätzlich abgelegt; ``unlock``
+  stellt beide Dateien wieder her.
+* ``<name>.tmp`` (Klartext-Rest eines abgebrochenen ``unlock``) wird vernichtet.
 * ``.enc.tmp`` ist immer unvollständig und wird verworfen.
 * ``.shred`` ist nur Rest eines Überschreibens und wird vernichtet.
 
@@ -36,6 +39,7 @@ import hashlib
 import json
 import os
 import secrets
+import time
 from pathlib import Path
 
 from cryptography.exceptions import InvalidTag
@@ -127,6 +131,7 @@ def init(passphrase: str, *, data_dir: Path | None = None) -> None:
     state = {
         "version": 1,
         "public": _b64(pub),
+        "public_sha256": hashlib.sha256(pub).hexdigest(),
         "salt": _b64(salt),
         "nonce": _b64(nonce),
         "wrapped": _b64(wrapped),
@@ -186,18 +191,45 @@ def _shred(path: Path) -> None:
 def lock(*, data_dir: Path | None = None) -> int:
     """Verschlüsselt alle Datenbankdateien; braucht keine Passphrase."""
     d = _dir(data_dir)
-    vault_pub = base64.b64decode(_read_key(d)["public"])
+    key = _read_key(d)
+    vault_pub = base64.b64decode(key["public"])
+    if len(vault_pub) != 32 or (
+        "public_sha256" in key
+        and key["public_sha256"] != hashlib.sha256(vault_pub).hexdigest()
+    ):
+        raise DatalockError(
+            "Der öffentliche Tresor-Schlüssel ist beschädigt. Es wurde nichts "
+            "verschlüsselt; bitte datalock-key.json aus der Sicherung wiederherstellen."
+        )
     # Reste früherer Abbrüche
     for p in d.iterdir():
         if p.is_file() and p.name.endswith(".enc.tmp"):
             p.unlink(missing_ok=True)
-        elif p.is_file() and p.name.endswith(".shred"):
+        elif p.is_file() and (
+            p.name.endswith(".shred")
+            or (p.name.endswith(".tmp") and _is_target(p.name[: -len(".tmp")]))
+        ):
             _shred(p)
     count = 0
     for p in sorted(d.iterdir()):
         if not (p.is_file() and _is_target(p.name)):
             continue
-        _encrypt_file(p, d / (p.name + ".enc"), vault_pub)
+        enc = d / (p.name + ".enc")
+        if enc.exists():
+            stamp = time.strftime("%Y%m%dT%H%M%S")
+            suffix = next(x for x in SUFFIXES if p.name.endswith(x))
+            stem = p.name[: -len(suffix)]
+            i = 0
+            while True:
+                alt = f"{stem}.konflikt-{stamp}{'' if i == 0 else f'-{i}'}{suffix}"
+                if not (d / alt).exists() and not (d / (alt + ".enc")).exists():
+                    break
+                i += 1
+            alt_path = d / alt
+            p.replace(alt_path)
+            p = alt_path
+            enc = d / (alt + ".enc")
+        _encrypt_file(p, enc, vault_pub)
         shred = p.with_name(p.name + ".shred")
         p.replace(shred)
         _shred(shred)
@@ -251,6 +283,11 @@ def unlock(passphrase: str, *, data_dir: Path | None = None) -> int:
                 "Nichts wurde verändert; bitte manuell klären."
             )
         plain.append((e, target, data))
+    for stale in list(d.iterdir()):
+        if stale.is_file() and stale.name.endswith(".tmp") and _is_target(
+            stale.name[: -len(".tmp")]
+        ):
+            _shred(stale)
     for e, target, data in plain:
         if not target.exists():
             _write_atomic(target, data)

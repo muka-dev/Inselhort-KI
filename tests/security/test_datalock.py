@@ -94,13 +94,61 @@ def test_interrupted_lock_can_resume(box: Path, monkeypatch) -> None:
     assert (box / "a.db").read_bytes() == b"GEHEIM-A" * 100
 
 
-def test_crash_after_enc_before_plaintext_removal_keeps_data(box: Path) -> None:
-    """.enc fertig, Klartext noch da: erneutes Sperren verliert nichts."""
+def test_new_plaintext_next_to_enc_is_kept_as_konflikt_copy_old_data_recoverable(
+    box: Path,
+) -> None:
     dl.lock(data_dir=box)
-    (box / "b.db").write_bytes(b"NEUER-STAND")  # Klartext + altes .enc
+    (box / "b.db").write_bytes(b"")  # z. B. leere DB nach erstem connect()
     dl.lock(data_dir=box)
+    assert not (box / "b.db").exists()
     dl.unlock(PASS, data_dir=box)
-    assert (box / "b.db").read_bytes() == b"NEUER-STAND"
+    assert (box / "b.db").read_bytes() == b"GEHEIM-B"
+    konflikt = [p for p in box.glob("b.konflikt-*.db")]
+    assert len(konflikt) == 1 and konflikt[0].read_bytes() == b""
+
+
+def test_leftover_unlock_tmp_plaintext_is_shredded_by_lock(box: Path) -> None:
+    dl.lock(data_dir=box)
+    for n in ("a.db.tmp", "a.db-wal.tmp", "a.db-shm.tmp"):
+        (box / n).write_bytes(b"KLARTEXT")
+    (box / "notizen.txt.tmp").write_bytes(b"bleibt")
+    dl.lock(data_dir=box)
+    assert not list(box.glob("a.db*.tmp"))
+    assert (box / "notizen.txt.tmp").exists()
+
+
+def test_unlock_replaces_leftover_tmp(box: Path) -> None:
+    dl.lock(data_dir=box)
+    (box / "a.db.tmp").write_bytes(b"MUELL")
+    dl.unlock(PASS, data_dir=box)
+    assert not (box / "a.db.tmp").exists()
+    assert (box / "a.db").read_bytes() == b"GEHEIM-A" * 100
+
+
+def test_flipped_bit_in_public_key_aborts_lock(box: Path) -> None:
+    import base64, json
+
+    kp = box / dl.KEY_FILE
+    k = json.loads(kp.read_text())
+    raw = bytearray(base64.b64decode(k["public"]))
+    raw[0] ^= 1
+    k["public"] = base64.b64encode(bytes(raw)).decode()
+    kp.write_text(json.dumps(k))
+    with pytest.raises(dl.DatalockError):
+        dl.lock(data_dir=box)
+    assert (box / "a.db").exists() and _enc(box) == []
+
+
+def test_wrong_length_public_key_aborts_lock(box: Path) -> None:
+    import base64, json
+
+    kp = box / dl.KEY_FILE
+    k = json.loads(kp.read_text())
+    k["public"] = base64.b64encode(b"kurz").decode()
+    kp.write_text(json.dumps(k))
+    with pytest.raises(dl.DatalockError):
+        dl.lock(data_dir=box)
+    assert (box / "a.db").exists()
 
 
 def test_leftover_tmp_and_shred_are_cleaned_without_data_loss(box: Path) -> None:
