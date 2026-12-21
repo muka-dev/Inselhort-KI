@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 import pathlib
+import signal
 import threading
 import time
 
@@ -475,6 +477,20 @@ def create_app(
                 except Exception:
                     pass
 
+    # Auto-Sperre: Leerlauf -> sauber herunterfahren, danach Tresor sperren.
+    _idle_minutes = getattr(getattr(config, "security", None), "idle_lock_minutes", 0)
+    if isinstance(_idle_minutes, (int, float)) and _idle_minutes > 0:
+        from openjarvis.security.idle_lock import IdleLock, watch
+
+        app.state.idle_lock = IdleLock(_idle_minutes * 60)
+        app.state.idle_shutdown = lambda: signal.raise_signal(signal.SIGINT)
+
+        @app.on_event("startup")
+        async def _start_idle_watch() -> None:
+            app.state.idle_task = asyncio.create_task(
+                watch(app.state.idle_lock, lambda: app.state.idle_shutdown())
+            )
+
     app.include_router(router)
     app.include_router(dashboard_router)
     app.include_router(comparison_router)
@@ -503,6 +519,11 @@ def create_app(
     from openjarvis.server.timezone_middleware import TimezoneMiddleware
 
     app.add_middleware(TimezoneMiddleware)
+
+    if getattr(app.state, "idle_lock", None) is not None:
+        from openjarvis.security.idle_lock import IdleLockMiddleware
+
+        app.add_middleware(IdleLockMiddleware, idle=app.state.idle_lock)
 
     # API key authentication middleware
     if api_key:

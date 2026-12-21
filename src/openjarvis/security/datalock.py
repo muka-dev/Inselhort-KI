@@ -293,3 +293,17 @@ def unlock(passphrase: str, *, data_dir: Path | None = None) -> int:
             _write_atomic(target, data)
         e.unlink()
     return len(plain)
+
+
+def check_startup_gate(data_dir: Path | None = None) -> None:
+    """Verweigert den Serverstart, solange der Datentresor gesperrt ist."""
+    if is_locked(data_dir):
+        import sys
+
+        print(
+            "Der Datentresor ist gesperrt. Die Box startet nicht, solange die "
+            "Datenbanken verschlüsselt sind.\n"
+            "Bitte zuerst entsperren:  jarvis datalock unlock",
+            file=sys.stderr,
+        )
+        raise SystemExit(1)

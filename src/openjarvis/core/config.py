@@ -1503,6 +1503,8 @@ class SecurityConfig:
         default_factory=lambda: str(get_config_dir() / ".vault_key")
     )
     capabilities: CapabilitiesConfig = field(default_factory=CapabilitiesConfig)
+    # Minuten ohne Anfrage bis zur Auto-Sperre des Datentresors; 0 = aus.
+    idle_lock_minutes: int = 30
 
 
 # ---------------------------------------------------------------------------

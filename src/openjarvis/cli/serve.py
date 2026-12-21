@@ -234,6 +234,11 @@ def serve(
     # Tool credentials saved through the browser UI live in the OpenJarvis
     # credential store. Restore them before engines and tools are constructed
     # so availability checks and tool instances see the same environment.
+    # Datentresor gesperrt: nichts starten, bevor eine Datenbank geöffnet wird.
+    from openjarvis.security.datalock import check_startup_gate
+
+    check_startup_gate()
+
     inject_credentials()
 
     config = load_config()
