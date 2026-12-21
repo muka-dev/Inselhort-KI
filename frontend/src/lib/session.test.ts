@@ -128,3 +128,74 @@ describe('session', () => {
     expect((await fetchAuthStatus()).loginEnabled).toBe(false);
   });
 });
+
+describe('raw fetch call sites', () => {
+  it('streamChat sends CSRF header and credentials include', async () => {
+    fetchMock.mockResolvedValueOnce(new Response('data: [DONE]\n\n', { status: 200 }));
+    const { streamChat } = await import('./sse');
+    for await (const _ of streamChat({ model: 'm', messages: [] } as never)) { void _; }
+    const init = fetchMock.mock.calls[0][1]!;
+    expect((init.headers as Record<string, string>)['X-OpenJarvis-CSRF']).toBe('1');
+    expect(init.credentials).toBe('include');
+  });
+
+  it('streamChat redirects to /login on 401 when login is enabled', async () => {
+    fetchMock
+      .mockResolvedValueOnce(json({ login_enabled: true, authenticated: false, username: null }))
+      .mockResolvedValueOnce(json({ detail: 'Anmeldung erforderlich' }, 401));
+    const { fetchAuthStatus } = await import('./api');
+    const { streamChat } = await import('./sse');
+    await fetchAuthStatus();
+    await expect(
+      (async () => { for await (const _ of streamChat({ model: 'm', messages: [] } as never)) { void _; } })(),
+    ).rejects.toThrow('401');
+    expect(assign).toHaveBeenCalledWith('/login');
+  });
+
+  it('upload (sessionFetch POST with FormData) sends CSRF and credentials', async () => {
+    fetchMock.mockResolvedValueOnce(json({}));
+    const { sessionFetch, authHeaders } = await import('./api');
+    await sessionFetch('/v1/connectors/upload/ingest/files', {
+      method: 'POST', headers: authHeaders(), body: new FormData(),
+    });
+    const init = fetchMock.mock.calls[0][1]!;
+    expect((init.headers as Record<string, string>)['X-OpenJarvis-CSRF']).toBe('1');
+    expect(init.credentials).toBe('include');
+  });
+
+  it('desktop api DELETE sends CSRF and credentials', async () => {
+    fetchMock.mockResolvedValueOnce(json({}));
+    const mod = await import('../components/Desktop/lib/api');
+    await mod.deleteManagedAgent('http://localhost:8000', 'a1');
+    const init = fetchMock.mock.calls[0][1]!;
+    expect(init.method).toBe('DELETE');
+    expect((init.headers as Record<string, string>)['X-OpenJarvis-CSRF']).toBe('1');
+    expect(init.credentials).toBe('include');
+  });
+});
+
+describe('status unknown vs disabled', () => {
+  it('timeout/network error is reported unknown and not cached as disabled', async () => {
+    fetchMock.mockRejectedValueOnce(new TypeError('offline'));
+    const { fetchAuthStatus, getLoginEnabled } = await import('./api');
+    const st = await fetchAuthStatus();
+    expect(st.unknown).toBe(true);
+    expect(getLoginEnabled()).toBeNull();
+  });
+
+  it('401 with unknown status re-queries once and redirects', async () => {
+    fetchMock
+      .mockResolvedValueOnce(json({ detail: 'Anmeldung erforderlich' }, 401))
+      .mockResolvedValueOnce(json({ login_enabled: true, authenticated: false, username: null }));
+    const { apiFetch } = await import('./api');
+    await apiFetch('/v1/models');
+    expect(assign).toHaveBeenCalledWith('/login');
+  });
+
+  it('404 is cached as disabled', async () => {
+    fetchMock.mockResolvedValueOnce(json({}, 404));
+    const { fetchAuthStatus, getLoginEnabled } = await import('./api');
+    await fetchAuthStatus();
+    expect(getLoginEnabled()).toBe(false);
+  });
+});

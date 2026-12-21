@@ -15,7 +15,13 @@ export function RequireLogin() {
     return () => { alive = false; };
   }, []);
 
-  if (state === 'pending') return null;
+  if (state === 'pending') {
+    return (
+      <div className="h-full w-full flex items-center justify-center text-sm" style={{ color: 'var(--color-text-secondary)' }}>
+        Verbinde …
+      </div>
+    );
+  }
   if (state === 'login') return <Navigate to="/login" replace />;
   return <Outlet />;
 }

@@ -164,6 +164,8 @@ export interface AuthStatus {
   loginEnabled: boolean;
   authenticated: boolean;
   username: string | null;
+  /** true, wenn der Status nicht ermittelt werden konnte (Timeout, Netzfehler, 5xx). */
+  unknown?: boolean;
 }
 
 export const CSRF_HEADER = 'X-OpenJarvis-CSRF';
@@ -178,6 +180,7 @@ export const getLoginEnabled = (): boolean | null => _loginEnabled;
 /** Fragt /auth/status ab. 404, Netzfehler oder Unsinn = Login aus. */
 export async function fetchAuthStatus(): Promise<AuthStatus> {
   const off: AuthStatus = { loginEnabled: false, authenticated: false, username: null };
+  const unknown: AuthStatus = { ...off, unknown: true };
   try {
     const res = await fetch(resolveApiUrl('/auth/status'), {
       credentials: 'include',
@@ -188,7 +191,9 @@ export async function fetchAuthStatus(): Promise<AuthStatus> {
       _loginEnabled = true;
       return { loginEnabled: true, authenticated: false, username: null };
     }
-    if (!res.ok) { _loginEnabled = false; return off; }
+    // Nur eine saubere Antwort "Login aus" wird gemerkt; alles andere bleibt unbekannt.
+    if (res.status === 404) { _loginEnabled = false; return off; }
+    if (!res.ok) return unknown;
     const data = await res.json();
     if (data?.login_enabled !== true) { _loginEnabled = false; return off; }
     _loginEnabled = true;
@@ -198,8 +203,7 @@ export async function fetchAuthStatus(): Promise<AuthStatus> {
       username: typeof data.username === 'string' ? data.username : null,
     };
   } catch {
-    _loginEnabled = false;
-    return off;
+    return unknown;
   }
 }
 
@@ -221,6 +225,24 @@ async function sessionExpired(res: Response): Promise<boolean> {
   }
 }
 
+/** Bei 401 und aktivem Login auf /login umleiten (Status wird bei Bedarf einmal nachgefragt). */
+export async function handleUnauthorized(res: Response): Promise<void> {
+  if (res.status !== 401) return;
+  if (_loginEnabled === null) await fetchAuthStatus();
+  if (_loginEnabled && (await sessionExpired(res))) redirectToLogin();
+}
+
+/** fetch mit Sitzungs-Cookie, CSRF-Header bei ändernden Methoden und 401-Behandlung.
+ *  Für alle Aufrufe an das OpenJarvis-Backend (nicht für externe URLs). */
+export async function sessionFetch(url: string, init: RequestInit = {}): Promise<Response> {
+  const method = (init.method ?? 'GET').toUpperCase();
+  const headers = { ...((init.headers as Record<string, string> | undefined) ?? {}) };
+  if (!SAFE_METHODS.has(method)) headers[CSRF_HEADER] = '1';
+  const res = await fetch(url, { ...init, headers, credentials: 'include' });
+  await handleUnauthorized(res);
+  return res;
+}
+
 export const apiFetch = async (
   path: string,
   init: RequestInit = {},
@@ -229,14 +251,7 @@ export const apiFetch = async (
   const headers = authHeaders(
     (init.headers as Record<string, string> | undefined) ?? {},
   );
-  const method = (init.method ?? 'GET').toUpperCase();
-  if (!SAFE_METHODS.has(method)) headers[CSRF_HEADER] = '1';
-  const res = await fetch(url, { ...init, headers, credentials: 'include' });
-  if (res.status === 401) {
-    if (_loginEnabled === null) await fetchAuthStatus();
-    if (_loginEnabled && (await sessionExpired(res))) redirectToLogin();
-  }
-  return res;
+  return sessionFetch(url, { ...init, headers });
 };
 
 async function tauriInvoke<T>(command: string, args: Record<string, unknown> = {}): Promise<T> {

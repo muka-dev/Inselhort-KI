@@ -1,4 +1,6 @@
 // Desktop API helpers — thin wrappers around the OpenJarvis REST API.
+import { sessionFetch } from '../../../lib/api';
+
 // All functions accept an explicit apiUrl so the desktop can be pointed at any server.
 
 // ---------------------------------------------------------------------------
@@ -61,7 +63,7 @@ export interface AgentTemplate {
 // ---------------------------------------------------------------------------
 
 async function request<T>(apiUrl: string, path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${apiUrl}${path}`, init);
+  const res = await sessionFetch(`${apiUrl}${path}`, init);
   if (!res.ok) throw new Error(`HTTP ${res.status}: ${res.statusText}`);
   return res.json() as Promise<T>;
 }
@@ -98,15 +100,15 @@ export async function createManagedAgent(
 }
 
 export async function pauseManagedAgent(apiUrl: string, agentId: string): Promise<void> {
-  await fetch(`${apiUrl}/v1/managed-agents/${agentId}/pause`, { method: 'POST' });
+  await sessionFetch(`${apiUrl}/v1/managed-agents/${agentId}/pause`, { method: 'POST' });
 }
 
 export async function resumeManagedAgent(apiUrl: string, agentId: string): Promise<void> {
-  await fetch(`${apiUrl}/v1/managed-agents/${agentId}/resume`, { method: 'POST' });
+  await sessionFetch(`${apiUrl}/v1/managed-agents/${agentId}/resume`, { method: 'POST' });
 }
 
 export async function runManagedAgent(apiUrl: string, agentId: string): Promise<void> {
-  await fetch(`${apiUrl}/v1/managed-agents/${agentId}/run`, { method: 'POST' });
+  await sessionFetch(`${apiUrl}/v1/managed-agents/${agentId}/run`, { method: 'POST' });
 }
 
 export async function recoverManagedAgent(apiUrl: string, agentId: string): Promise<unknown> {
@@ -114,7 +116,7 @@ export async function recoverManagedAgent(apiUrl: string, agentId: string): Prom
 }
 
 export async function deleteManagedAgent(apiUrl: string, agentId: string): Promise<void> {
-  await fetch(`${apiUrl}/v1/managed-agents/${agentId}`, { method: 'DELETE' });
+  await sessionFetch(`${apiUrl}/v1/managed-agents/${agentId}`, { method: 'DELETE' });
 }
 
 export async function sendAgentMessage(
@@ -157,7 +159,7 @@ export async function fetchLearningLog(apiUrl: string, agentId: string): Promise
 }
 
 export async function triggerLearning(apiUrl: string, agentId: string): Promise<void> {
-  await fetch(`${apiUrl}/v1/managed-agents/${agentId}/learning/run`, { method: 'POST' });
+  await sessionFetch(`${apiUrl}/v1/managed-agents/${agentId}/learning/run`, { method: 'POST' });
 }
 
 export interface AgentTraceDetail {

@@ -1,5 +1,5 @@
 import type { ResearchEvent, SSEEvent } from '../types';
-import { getBase, authHeaders } from './api';
+import { getBase, authHeaders, sessionFetch } from './api';
 import { timeZoneHeaders } from './timezone';
 
 export interface ChatRequest {
@@ -15,7 +15,7 @@ export async function* streamChat(
   signal?: AbortSignal,
 ): AsyncGenerator<SSEEvent> {
   const base = getBase();
-  const response = await fetch(`${base}/v1/chat/completions`, {
+  const response = await sessionFetch(`${base}/v1/chat/completions`, {
     method: 'POST',
     headers: authHeaders({ 'Content-Type': 'application/json', ...timeZoneHeaders() }),
     body: JSON.stringify(request),
@@ -67,7 +67,7 @@ export async function* streamResearch(
   // /api/research is mounted at the server root — strip any trailing /v1
   // from the base so configurations like "http://host:8000/v1" still resolve.
   const base = getBase().replace(/\/v1\/?$/, '');
-  const response = await fetch(`${base}/api/research`, {
+  const response = await sessionFetch(`${base}/api/research`, {
     method: 'POST',
     headers: authHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify({ query, ...(model ? { model } : {}) }),
