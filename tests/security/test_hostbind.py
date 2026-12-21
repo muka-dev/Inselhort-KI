@@ -147,3 +147,97 @@ def test_cli_prompts_for_code_only_when_needed(box, secret, monkeypatch):
     res = r.invoke(cli, ["unlock"], input=PASS + "\n" + _code(secret) + "\n")
     assert res.exit_code == 0, res.output
     assert "2FA-Code" in res.output
+
+
+# --- Fix-Runde 1 ------------------------------------------------------------
+
+
+@pytest.fixture()
+def box2(tmp_path, home, secret, monkeypatch) -> Path:
+    """Tresor, der NACH der 2FA-Einrichtung angelegt wurde (totp_sha256 gesetzt)."""
+    d = tmp_path / "data2"
+    d.mkdir()
+    (d / "a.db").write_bytes(b"GEHEIM")
+    monkeypatch.setattr(hostbind, "host_fingerprint", lambda: FP_A)
+    dl.init(PASS, data_dir=d)
+    dl.lock(data_dir=d)
+    return d
+
+
+def test_recovery_code_unlocks_on_new_host_and_is_single_use(
+    tmp_path, home, monkeypatch
+):
+    now = time.time() - 60
+    s, _ = rt.begin_setup()
+    codes = rt.confirm_setup(rt.totp_now(s, now), now=now)
+    d = tmp_path / "d"
+    d.mkdir()
+    (d / "a.db").write_bytes(b"X")
+    monkeypatch.setattr(hostbind, "host_fingerprint", lambda: FP_A)
+    dl.init(PASS, data_dir=d)
+    dl.lock(data_dir=d)
+    assert dl.unlock(PASS, data_dir=d, code=codes[0], fingerprint=FP_B) == 1
+    dl.lock(data_dir=d)
+    with pytest.raises(dl.DatalockError):
+        dl.unlock(PASS, data_dir=d, code=codes[0], fingerprint=FP_A)
+    assert dl.is_locked(d)
+
+
+def test_wrong_recovery_code_stays_locked_and_unchanged(box2):
+    before = _snap(box2)
+    with pytest.raises(dl.DatalockError, match="Wiederherstellungscode"):
+        dl.unlock(PASS, data_dir=box2, code="falsch-falsch", fingerprint=FP_B)
+    assert _snap(box2) == before
+
+
+def test_wrong_passphrase_consumes_no_recovery_code(tmp_path, home, monkeypatch):
+    now = time.time() - 60
+    s, _ = rt.begin_setup()
+    codes = rt.confirm_setup(rt.totp_now(s, now), now=now)
+    d = tmp_path / "d"
+    d.mkdir()
+    (d / "a.db").write_bytes(b"X")
+    monkeypatch.setattr(hostbind, "host_fingerprint", lambda: FP_A)
+    dl.init(PASS, data_dir=d)
+    dl.lock(data_dir=d)
+    with pytest.raises(dl.DatalockError, match="Falsche Passphrase"):
+        dl.unlock("nope nope", data_dir=d, code=codes[0], fingerprint=FP_B)
+    assert dl.unlock(PASS, data_dir=d, code=codes[0], fingerprint=FP_B) == 1
+
+
+def test_forged_2fa_file_on_new_host_is_refused_and_consumes_nothing(box2, home):
+    assert json.loads((box2 / dl.KEY_FILE).read_text())["totp_sha256"]
+    (home / "restricted-tools-2fa.json").unlink()
+    now = time.time() - 60
+    s2, _ = rt.begin_setup()
+    rt.confirm_setup(rt.totp_now(s2, now), now=now)
+    code = rt.totp_now(s2, time.time())
+    before = _snap(box2)
+    state_before = (home / "restricted-tools-2fa.json").read_bytes()
+    with pytest.raises(dl.DatalockError, match="gehört nicht zu diesem Tresor"):
+        dl.unlock(PASS, data_dir=box2, code=code, fingerprint=FP_B)
+    assert _snap(box2) == before
+    assert (home / "restricted-tools-2fa.json").read_bytes() == state_before
+
+
+def test_totp_sha256_set_on_same_host_unlock_when_missing(box, secret):
+    assert "totp_sha256" not in json.loads((box / dl.KEY_FILE).read_text())
+    dl.unlock(PASS, data_dir=box, fingerprint=FP_A)
+    assert json.loads((box / dl.KEY_FILE).read_text())["totp_sha256"]
+
+
+def test_init_hint_without_2fa(tmp_path, home, monkeypatch):
+    monkeypatch.setattr(dl, "_dir", lambda d: tmp_path if d is None else Path(d))
+    res = CliRunner().invoke(cli, ["init"], input=PASS + "\n" + PASS + "\n")
+    assert res.exit_code == 0, res.output
+    assert "restricted-tools setup" in res.output
+
+
+def test_cli_wrong_code_leaves_enc_files_intact(box2, home, secret, monkeypatch):
+    monkeypatch.setattr(dl, "_dir", lambda d: box2 if d is None else Path(d))
+    monkeypatch.setattr(hostbind, "host_fingerprint", lambda: FP_B)
+    before = _snap(box2)
+    res = CliRunner().invoke(cli, ["unlock"], input=PASS + "\n000000\n")
+    assert res.exit_code != 0
+    assert _snap(box2) == before
+    assert (box2 / "a.db.enc").exists() and not (box2 / "a.db").exists()

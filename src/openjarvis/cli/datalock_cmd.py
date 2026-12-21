@@ -26,6 +26,14 @@ def init() -> None:
     except dl.DatalockError as exc:
         raise click.ClickException(str(exc)) from exc
     click.echo("Datentresor eingerichtet.")
+    from openjarvis.security.datalock import _operator_secret_hash
+
+    if _operator_secret_hash() is None:
+        click.echo(
+            "Hinweis: 2FA ist noch nicht eingerichtet. Bitte zuerst "
+            "'jarvis restricted-tools setup' ausführen; ohne 2FA ist ein Umzug "
+            "auf andere Hardware nicht abgesichert."
+        )
     click.echo("Ohne diese Passphrase sind gesperrte Daten NICHT wiederherstellbar.")
 
 

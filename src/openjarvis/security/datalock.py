@@ -36,6 +36,19 @@ kryptografische Bindung: Wer Plattenabbild und Passphrase hat, kann die
 Schlüsseldatei ändern (siehe ``hostbind``). Alte Schlüsseldateien ohne
 ``host_fp`` werden beim ersten erfolgreichen ``unlock`` gebunden.
 
+Zusätzlich steht ``totp_sha256`` (SHA-256 des Betreiber-2FA-Geheimnisses) in der
+Schlüsseldatei, sobald 2FA bestätigt ist (bei ``init``, sonst beim nächsten
+erfolgreichen ``unlock``). Auf einem neuen Rechner muss das 2FA-Geheimnis in
+``restricted-tools-2fa.json`` dazu passen; sonst wird abgelehnt, ohne einen Code
+zu verbrauchen. So kann niemand mit Platte und Passphrase einfach ein eigenes
+2FA einrichten. Auch das ist nur Richtlinie: Wer ``datalock-key.json``
+bearbeitet (``host_fp``, ``totp_sha256``), umgeht sie.
+
+Notfallweg (Konfigurationsordner verloren oder Neuinstallation): Mit der
+Passphrase die Felder ``host_fp`` und ``totp_sha256`` von Hand aus
+``datalock-key.json`` entfernen; der nächste ``unlock`` bindet neu.
+Statt des 2FA-Codes wird auch ein Wiederherstellungscode angenommen.
+
 Hinweis: Überschreiben mit Nullen ist auf SSDs und Journaling-Dateisystemen
 NICHT verlässlich. Die Plattenverschlüsselung (Ebene 1) bleibt Pflicht.
 """
@@ -141,6 +154,7 @@ def init(passphrase: str, *, data_dir: Path | None = None) -> None:
     state = {
         "version": 2,
         "host_fp": hostbind.host_fingerprint(),
+        **({"totp_sha256": h} if (h := _operator_secret_hash()) else {}),
         "public": _b64(pub),
         "public_sha256": hashlib.sha256(pub).hexdigest(),
         "salt": _b64(salt),
@@ -297,18 +311,40 @@ def needs_host_code(
     return host_state(data_dir, fingerprint=fingerprint) == "anderer Host"
 
 
+TOTP_MISMATCH_MSG = (
+    "Die 2FA-Einrichtung gehört nicht zu diesem Tresor. Mit der ursprünglichen "
+    "Konfiguration (restricted-tools-2fa.json) erneut versuchen."
+)
+
+
+def _operator_secret_hash() -> str | None:
+    """SHA-256 des bestätigten Betreiber-2FA-Geheimnisses, sonst None."""
+    from openjarvis.core.paths import get_config_dir
+    from openjarvis.security import totp as _totp
+
+    st = _totp.read_state(get_config_dir() / "restricted-tools-2fa.json")
+    if not st.get("secret") or not st.get("confirmed"):
+        return None
+    return hashlib.sha256(str(st["secret"]).encode("utf-8")).hexdigest()
+
+
 def _verify_operator_code(code: str | None) -> None:
     from openjarvis.core.paths import get_config_dir
     from openjarvis.security import totp as _totp
 
     if not code or not str(code).strip():
         raise DatalockError(HOST_MSG)
+    plain = str(code).strip().replace(" ", "")
+    state_file = get_config_dir() / "restricted-tools-2fa.json"
     try:
-        _totp.verify(
-            get_config_dir() / "restricted-tools-2fa.json",
-            str(code),
-            setup_hint="Zuerst 'jarvis restricted-tools setup'.",
-        )
+        if len(plain) == 6 and plain.isascii() and plain.isdigit():
+            _totp.verify(
+                state_file,
+                plain,
+                setup_hint="Zuerst 'jarvis restricted-tools setup'.",
+            )
+        else:  # Wiederherstellungscode (verbraucht, Fehlversuche zählen zur Sperre)
+            _totp.use_recovery_code(state_file, str(code))
     except _totp.TotpError as exc:
         raise DatalockError(str(exc)) from exc
 
@@ -340,6 +376,10 @@ def unlock(
     stored = key.get("host_fp") if isinstance(key.get("host_fp"), str) else ""
     moved = bool(stored) and stored != fp
     if moved:
+        bound_totp = key.get("totp_sha256")
+        if isinstance(bound_totp, str) and bound_totp:
+            if _operator_secret_hash() != bound_totp:
+                raise DatalockError(TOTP_MISMATCH_MSG)
         _verify_operator_code(code)
     encs = sorted(p for p in d.iterdir() if p.is_file() and _is_enc(p.name))
     # Vorprüfung: alles entschlüsseln, Konflikte erkennen, noch nichts schreiben.
@@ -363,9 +403,16 @@ def unlock(
         if not target.exists():
             _write_atomic(target, data)
         e.unlink()
-    if stored != fp:  # Umzug (nach 2FA) oder erste Bindung einer alten Datei
-        key["version"] = max(int(key.get("version", 1)), 2)
+    changed = stored != fp  # Umzug (nach 2FA) oder erste Bindung einer alten Datei
+    if changed:
         key["host_fp"] = fp
+    if not key.get("totp_sha256"):
+        h = _operator_secret_hash()
+        if h:
+            key["totp_sha256"] = h
+            changed = True
+    if changed:
+        key["version"] = max(int(key.get("version", 1)), 2)
         _write_atomic(d / KEY_FILE, json.dumps(key).encode("utf-8"))
         if moved:
             from openjarvis.core.paths import get_config_dir
