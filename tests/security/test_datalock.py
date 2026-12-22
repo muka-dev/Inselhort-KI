@@ -243,3 +243,162 @@ def test_cli_roundtrip(tmp_path, monkeypatch) -> None:
     assert r.invoke(datalock, ["unlock"], input="falsch\n").exit_code != 0
     assert r.invoke(datalock, ["unlock"], input="pw1\n").exit_code == 0
     assert "ENTSPERRT" in r.invoke(datalock, ["status"]).output
+
+
+# --- Crypto-Erase nach Fehlversuchen (Aufgabe 9) ---------------------------
+
+SENTENCE = "ICH WEISS, DASS DIE DATEN DANN VERLOREN SIND"
+
+
+def _fails(d: Path, n: int, pw: str = "falsch") -> None:
+    for _ in range(n):
+        with pytest.raises(dl.DatalockError):
+            dl.unlock(pw, data_dir=d)
+
+
+def _arm(d: Path, n: int) -> None:
+    dl.set_crypto_erase(n, PASS, SENTENCE, data_dir=d)
+
+
+def test_erase_disabled_by_default(box: Path) -> None:
+    dl.lock(data_dir=box)
+    _fails(box, 30)
+    assert (box / "datalock-key.json").exists()
+    assert dl.unlock(PASS, data_dir=box) == 4
+    assert dl.crypto_erase_after(box) == 0
+
+
+def test_erase_after_n_failures_removes_key_file(box: Path) -> None:
+    dl.lock(data_dir=box)
+    _arm(box, 3)
+    _fails(box, 2)
+    assert (box / "datalock-key.json").exists()
+    with pytest.raises(dl.DatalockError, match="unwiederbringlich"):
+        dl.unlock("falsch", data_dir=box)
+    assert not (box / "datalock-key.json").exists()
+    assert _enc(box)  # .enc bleiben, nutzlos
+    import json
+
+    line = (box / "datalock-erase.log").read_text(encoding="utf-8").splitlines()[0]
+    assert {"ts", "reason"} <= set(json.loads(line))
+
+
+def test_success_resets_failure_counter(box: Path) -> None:
+    dl.lock(data_dir=box)
+    _arm(box, 3)
+    _fails(box, 2)
+    assert dl.failure_count(box) == 2
+    assert dl.unlock(PASS, data_dir=box) == 4
+    assert dl.failure_count(box) == 0
+    dl.lock(data_dir=box)
+    _fails(box, 2)  # wieder nur 2, kein Löschen
+    assert (box / "datalock-key.json").exists()
+
+
+def test_enable_requires_confirmation_sentence(box: Path) -> None:
+    for bad in ("", "ja", SENTENCE.lower(), SENTENCE + " "):
+        with pytest.raises(dl.DatalockError):
+            dl.set_crypto_erase(5, PASS, bad, data_dir=box)
+    assert dl.crypto_erase_after(box) == 0
+
+
+def test_enable_requires_correct_passphrase(box: Path) -> None:
+    with pytest.raises(dl.DatalockError, match="Falsche Passphrase"):
+        dl.set_crypto_erase(5, "falsch", SENTENCE, data_dir=box)
+    assert dl.crypto_erase_after(box) == 0
+
+
+def test_wrong_totp_does_not_count(tmp_path, monkeypatch) -> None:
+    from openjarvis.security import hostbind
+
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("OPENJARVIS_HOME", str(home))
+    d = tmp_path / "data"
+    d.mkdir()
+    (d / "a.db").write_bytes(b"X")
+    monkeypatch.setattr(hostbind, "host_fingerprint", lambda: "a" * 64)
+    dl.init(PASS, data_dir=d)
+    dl.lock(data_dir=d)
+    _arm(d, 3)
+    for _ in range(5):  # richtige Passphrase, anderer Host, kein/falscher Code
+        with pytest.raises(dl.DatalockError):
+            dl.unlock(PASS, data_dir=d, fingerprint="b" * 64, code="000000")
+    assert (d / "datalock-key.json").exists()
+    assert dl.failure_count(d) == 0
+
+
+def test_counter_written_before_verification(box: Path, monkeypatch) -> None:
+    dl.lock(data_dir=box)
+    _arm(box, 5)
+
+    def boom(*a, **k):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(dl, "_unwrap", boom)
+    with pytest.raises(KeyboardInterrupt):
+        dl.unlock("irgendwas", data_dir=box)
+    assert dl.failure_count(box) == 1
+    monkeypatch.setattr(dl, "_unwrap", boom)
+    with pytest.raises(KeyboardInterrupt):
+        dl.unlock("irgendwas", data_dir=box)
+    assert dl.failure_count(box) == 2
+
+
+def test_after_erase_unlock_reports_erased(box: Path) -> None:
+    dl.lock(data_dir=box)
+    _arm(box, 3)
+    _fails(box, 2)
+    with pytest.raises(dl.DatalockError):
+        dl.unlock("falsch", data_dir=box)
+    assert dl.is_erased(box)
+    for pw in ("falsch", PASS):
+        with pytest.raises(dl.DatalockError, match="vernichtet") as ei:
+            dl.unlock(pw, data_dir=box)
+        assert "Falsche Passphrase" not in str(ei.value)
+
+
+def test_erase_range_validation(box: Path) -> None:
+    for bad in (1, 2, 21, -1, 100):
+        with pytest.raises(dl.DatalockError):
+            dl.set_crypto_erase(bad, PASS, SENTENCE, data_dir=box)
+    _arm(box, 3)
+    _arm(box, 20)
+    dl.set_crypto_erase(0, PASS, "", data_dir=box)  # ausschalten
+    assert dl.crypto_erase_after(box) == 0
+
+
+def test_erase_overwrites_before_delete(box: Path, monkeypatch) -> None:
+    dl.lock(data_dir=box)
+    _arm(box, 3)
+    size = (box / "datalock-key.json").stat().st_size
+    seen: list[bytes] = []
+    real = Path.unlink
+
+    def spy(self, *a, **k):
+        if self.name == "datalock-key.json":
+            seen.append(self.read_bytes())
+        return real(self, *a, **k)
+
+    monkeypatch.setattr(Path, "unlink", spy)
+    _fails(box, 3)
+    assert seen == [b"\x00" * size]
+
+
+def test_cli_crypto_erase_flow(tmp_path, monkeypatch) -> None:
+    from click.testing import CliRunner
+
+    from openjarvis.cli.datalock_cmd import datalock
+
+    monkeypatch.setenv("OPENJARVIS_HOME", str(tmp_path))
+    r = CliRunner()
+    assert r.invoke(datalock, ["init"], input="pw1\npw1\n").exit_code == 0
+    bad = r.invoke(datalock, ["crypto-erase", "--nach", "5"], input="nein\npw1\n")
+    assert bad.exit_code != 0
+    bad = r.invoke(datalock, ["crypto-erase", "--nach", "2"], input=f"{SENTENCE}\npw1\n")
+    assert bad.exit_code != 0
+    ok = r.invoke(datalock, ["crypto-erase", "--nach", "5"], input=f"{SENTENCE}\npw1\n")
+    assert ok.exit_code == 0, ok.output
+    assert "Papier" in ok.output
+    st = r.invoke(datalock, ["status"]).output
+    assert "Crypto-Erase: nach 5" in st and "Fehlversuche: 0" in st

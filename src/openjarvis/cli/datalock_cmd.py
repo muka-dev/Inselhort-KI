@@ -74,10 +74,54 @@ def unlock() -> None:
         )
 
 
+@datalock.command("crypto-erase")
+@click.option(
+    "--nach",
+    "nach",
+    type=int,
+    required=True,
+    help="Schlüssel nach N Passphrase-Fehlversuchen vernichten (3-20; 0 = aus).",
+)
+def crypto_erase(nach: int) -> None:
+    """Schaltet die Schlüsselvernichtung nach Fehlversuchen ein oder aus."""
+    sentence = ""
+    if nach:
+        click.echo(
+            "ACHTUNG: Nach so vielen falschen Passphrasen wird der Schlüssel "
+            "UNWIEDERBRINGLICH vernichtet. Die Daten sind dann für immer verloren."
+        )
+        sentence = click.prompt(f"Zur Bestätigung eingeben: {dl.ERASE_SENTENCE}\n")
+    passphrase = click.prompt("Passphrase", hide_input=True)
+    try:
+        dl.set_crypto_erase(nach, passphrase, sentence)
+    except dl.DatalockError as exc:
+        raise click.ClickException(str(exc)) from exc
+    if nach:
+        click.echo(
+            f"Crypto-Erase ist AKTIV: Schlüssel wird nach {nach} aufeinanderfolgenden "
+            "falschen Passphrasen vernichtet."
+        )
+        click.echo(
+            "WARNUNG: Die Passphrase und die Wiederherstellungscodes auf Papier "
+            "sind die EINZIGE Sicherung. Bewahren Sie sie getrennt von der Box auf."
+        )
+    else:
+        click.echo("Crypto-Erase ist ausgeschaltet.")
+
+
 @datalock.command()
 def status() -> None:
     """Zeigt, ob die Daten gesperrt sind."""
+    if dl.is_erased():
+        click.echo("SCHLÜSSEL VERNICHTET: Die Daten sind unwiederbringlich verloren.")
+        return
     click.echo("GESPERRT" if dl.is_locked() else "ENTSPERRT")
+    n = dl.crypto_erase_after()
+    click.echo(
+        f"Crypto-Erase: nach {n} Fehlversuchen (Fehlversuche: {dl.failure_count()})"
+        if n
+        else "Crypto-Erase: aus"
+    )
     try:
         hs = dl.host_state()
         click.echo(

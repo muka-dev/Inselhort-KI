@@ -49,6 +49,26 @@ Passphrase die Felder ``host_fp`` und ``totp_sha256`` von Hand aus
 ``datalock-key.json`` entfernen; der nächste ``unlock`` bindet neu.
 Statt des 2FA-Codes wird auch ein Wiederherstellungscode angenommen.
 
+Crypto-Erase (optional, Standard aus): ``crypto_erase_after = N`` (3..20, 0 = aus)
+steht in ``datalock-state.json`` im Konfigurationsordner (NICHT in config.toml:
+es gibt keinen TOML-Schreibweg, und eine zweite Quelle würde nur Widersprüche
+erzeugen). Zählregeln:
+
+* Es zählen nur falsche PASSPHRASEN. Falscher 2FA-/Wiederherstellungscode und
+  Host-Ablehnung zählen NICHT (ein gestohlenes Telefon darf kein Löschwerkzeug
+  sein; Ziel ist, wer die Passphrase nicht kennt). Eine richtige Passphrase
+  setzt den Zähler auf 0 zurück.
+* Der Zähler wird VOR der Prüfung geschrieben (fsync, atomar, 0o600). Wer den
+  Prozess mitten im Versuch abbricht, gewinnt keinen freien Versuch.
+* Beim N-ten Fehlversuch wird ``datalock-key.json`` mit Nullen gleicher Länge
+  überschrieben, per fsync gesichert und gelöscht; ``datalock-erase.log``
+  erhält eine JSON-Zeile (ts, reason). Die ``.enc``-Dateien bleiben, sind ohne
+  Schlüssel aber wertlos. Danach melden ``unlock`` und ``status`` den
+  vernichteten Zustand statt „Falsche Passphrase“.
+* Einschalten braucht Bestätigungssatz UND richtige Passphrase (auch diese
+  Prüfung zählt als Fehlversuch). Wer ``datalock-state.json`` löscht, setzt
+  den Zähler zurück, braucht dazu aber Dateizugriff (Ebene 1 schützt).
+
 Hinweis: Überschreiben mit Nullen ist auf SSDs und Journaling-Dateisystemen
 NICHT verlässlich. Die Plattenverschlüsselung (Ebene 1) bleibt Pflicht.
 """
@@ -76,6 +96,10 @@ from openjarvis.security import hostbind
 
 MAGIC = b"OJLK1"
 KEY_FILE = "datalock-key.json"
+STATE_FILE = "datalock-state.json"
+ERASE_LOG = "datalock-erase.log"
+ERASE_SENTENCE = "ICH WEISS, DASS DIE DATEN DANN VERLOREN SIND"
+ERASE_MIN, ERASE_MAX = 3, 20
 SUFFIXES = (".db", ".db-wal", ".db-shm")
 _HKDF_INFO = b"inselhort-datalock-v1"
 _SCRYPT = {"n": 2**15, "r": 8, "p": 1}
@@ -165,7 +189,130 @@ def init(passphrase: str, *, data_dir: Path | None = None) -> None:
     _write_atomic(key_path, json.dumps(state).encode("utf-8"))
 
 
+def _state_path(d: Path) -> Path:
+    return d / STATE_FILE
+
+
+def _read_state(d: Path) -> dict:
+    try:
+        data = json.loads(_state_path(d).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _write_state(d: Path, state: dict) -> None:
+    _write_atomic(_state_path(d), json.dumps(state).encode("utf-8"))
+
+
+def crypto_erase_after(data_dir: Path | None = None) -> int:
+    """Konfigurierte Schwelle (0 = aus)."""
+    v = _read_state(_dir(data_dir)).get("crypto_erase_after", 0)
+    return v if isinstance(v, int) and not isinstance(v, bool) and v > 0 else 0
+
+
+def failure_count(data_dir: Path | None = None) -> int:
+    """Aktuelle Zahl aufeinanderfolgender Passphrase-Fehlversuche."""
+    v = _read_state(_dir(data_dir)).get("failures", 0)
+    return v if isinstance(v, int) and not isinstance(v, bool) and v > 0 else 0
+
+
+def is_erased(data_dir: Path | None = None) -> bool:
+    """Wurde der Schlüssel per Crypto-Erase vernichtet?"""
+    d = _dir(data_dir)
+    return (d / ERASE_LOG).exists() and not (d / KEY_FILE).exists()
+
+
+ERASED_MSG = (
+    "Der Tresor-Schlüssel wurde nach zu vielen Fehlversuchen vernichtet. "
+    "Die verschlüsselten Daten sind unwiederbringlich verloren."
+)
+
+
+def _unwrap(key: dict, pw: bytes) -> X25519PrivateKey:
+    raw_priv = AESGCM(_kek(pw, base64.b64decode(key["salt"]))).decrypt(
+        base64.b64decode(key["nonce"]),
+        base64.b64decode(key["wrapped"]),
+        base64.b64decode(key["public"]),
+    )
+    return X25519PrivateKey.from_private_bytes(raw_priv)
+
+
+def _erase_key(d: Path, reason: str) -> None:
+    path = d / KEY_FILE
+    try:
+        size = path.stat().st_size
+        with open(path, "r+b") as fh:
+            fh.write(b"\x00" * size)
+            fh.flush()
+            os.fsync(fh.fileno())
+    finally:
+        path.unlink(missing_ok=True)
+    line = json.dumps(
+        {"ts": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "reason": reason}
+    )
+    with open(d / ERASE_LOG, "a", encoding="utf-8") as fh:
+        fh.write(line + "\n")
+        fh.flush()
+        os.fsync(fh.fileno())
+
+
+def _verify_passphrase(d: Path, key: dict, pw: bytes) -> X25519PrivateKey:
+    """Prüft die Passphrase; zählt Fehlversuche (Zähler VOR der Prüfung)."""
+    limit = crypto_erase_after(d)
+    state = _read_state(d)
+    if limit:
+        state["failures"] = failure_count(d) + 1
+        _write_state(d, state)
+    try:
+        priv = _unwrap(key, pw)
+    except (InvalidTag, ValueError) as exc:
+        if limit and state["failures"] >= limit:
+            _erase_key(d, f"{state['failures']} aufeinanderfolgende Fehlversuche")
+            raise DatalockError(
+                "Zu viele Fehlversuche: Der Tresor-Schlüssel wurde vernichtet. "
+                "Die Daten sind unwiederbringlich verloren."
+            ) from exc
+        msg = "Falsche Passphrase."
+        if limit:
+            msg += (
+                f" Noch {limit - state['failures']} Versuch(e), danach wird "
+                "der Schlüssel vernichtet."
+            )
+        raise DatalockError(msg) from exc
+    if limit:
+        state["failures"] = 0
+        _write_state(d, state)
+    return priv
+
+
+def set_crypto_erase(
+    after: int, passphrase: str, confirmation: str, *, data_dir: Path | None = None
+) -> None:
+    """Schaltet Crypto-Erase ein (3..20) oder aus (0)."""
+    if isinstance(after, bool) or not isinstance(after, int) or not (
+        after == 0 or ERASE_MIN <= after <= ERASE_MAX
+    ):
+        raise DatalockError(
+            f"Der Wert muss 0 (aus) oder zwischen {ERASE_MIN} und {ERASE_MAX} liegen."
+        )
+    if after and confirmation != ERASE_SENTENCE:
+        raise DatalockError(
+            f"Bestätigung falsch. Zum Einschalten genau eingeben: {ERASE_SENTENCE}"
+        )
+    pw = _check_pass(passphrase)
+    d = _dir(data_dir)
+    key = _read_key(d)
+    _verify_passphrase(d, key, pw)
+    state = _read_state(d)
+    state["crypto_erase_after"] = after
+    state["failures"] = 0
+    _write_state(d, state)
+
+
 def _read_key(d: Path) -> dict:
+    if is_erased(d):
+        raise DatalockError(ERASED_MSG)
     try:
         data = json.loads((d / KEY_FILE).read_text(encoding="utf-8"))
         for k in ("public", "salt", "nonce", "wrapped"):
@@ -365,13 +512,7 @@ def unlock(
     d = _dir(data_dir)
     key = _read_key(d)
     vault_pub = base64.b64decode(key["public"])
-    try:
-        raw_priv = AESGCM(_kek(pw, base64.b64decode(key["salt"]))).decrypt(
-            base64.b64decode(key["nonce"]), base64.b64decode(key["wrapped"]), vault_pub
-        )
-        priv = X25519PrivateKey.from_private_bytes(raw_priv)
-    except (InvalidTag, ValueError) as exc:
-        raise DatalockError("Falsche Passphrase.") from exc
+    priv = _verify_passphrase(d, key, pw)
     fp = hostbind.host_fingerprint() if fingerprint is None else fingerprint
     stored = key.get("host_fp") if isinstance(key.get("host_fp"), str) else ""
     moved = bool(stored) and stored != fp
