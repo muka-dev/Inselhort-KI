@@ -328,22 +328,107 @@ def test_websocket_counts_until_close():
 # ---- Fix-Runde 2 ----------------------------------------------------------
 
 
-def test_new_server_on_other_port_aborts_lock(home, monkeypatch):
+def _listener():
     import socket
+
+    srv = socket.socket()
+    srv.bind(("127.0.0.1", 0))
+    srv.listen(1)
+    return srv, srv.getsockname()[1]
+
+
+def test_unrelated_listener_on_configured_port_does_not_abort_lock(home, monkeypatch):
+    """Ein fremdes Programm auf dem Konfig-Port darf das Sperren nicht verhindern."""
+    from types import SimpleNamespace
 
     from openjarvis.security import idle_lock as il
 
     _vault(home)
-    srv = socket.socket()
-    srv.bind(("127.0.0.1", 0))
-    srv.listen(1)
-    port = srv.getsockname()[1]
+    srv, port = _listener()
     try:
+        cfg = SimpleNamespace(server=SimpleNamespace(host="127.0.0.1", port=port))
+        monkeypatch.setattr("openjarvis.core.config.load_config", lambda *a, **k: cfg)
+        monkeypatch.setattr("openjarvis.cli.daemon_cmd._read_pid", lambda: None)
         monkeypatch.setattr(il, "_process_alive", lambda pid, started: False)
-        assert il._wait_and_lock(123, host="127.0.0.1", port=port) is False
-        assert not dl.is_locked(home)
+        assert il._wait_and_lock(123) is True
+        assert dl.is_locked(home)
     finally:
         srv.close()
+
+
+def test_unrelated_listener_on_old_server_port_does_not_abort_lock(home, monkeypatch):
+    from openjarvis.security import idle_lock as il
+
+    _vault(home)
+    srv, port = _listener()
+    try:
+        monkeypatch.setattr("openjarvis.cli.daemon_cmd._read_pid", lambda: None)
+        monkeypatch.setattr(il, "_process_alive", lambda pid, started: False)
+        assert il._wait_and_lock(123, host="127.0.0.1", port=port) is True
+        assert dl.is_locked(home)
+    finally:
+        srv.close()
+
+
+def test_reused_pid_with_other_start_time_is_stale(home):
+    import json
+    import os
+
+    from openjarvis.security import idle_lock as il
+
+    (home / il.MARKER_NAME).write_text(
+        json.dumps({"pid": os.getpid(), "started": 1.0, "host": "h", "port": 1})
+    )
+    assert il._server_running(123) is False
+
+
+def test_live_marker_with_matching_start_time_aborts(home):
+    import json
+    import os
+
+    from openjarvis.security import idle_lock as il
+
+    (home / il.MARKER_NAME).write_text(
+        json.dumps(
+            {
+                "pid": os.getpid(),
+                "started": il._create_time(os.getpid()),
+                "host": "h",
+                "port": 1,
+            }
+        )
+    )
+    assert il._server_running(123) is True
+
+
+def test_marker_write_failure_returns_false(home, monkeypatch):
+    from openjarvis.security import idle_lock as il
+
+    monkeypatch.setattr(il.os, "replace", _raise_oserror)
+    assert il.write_server_marker("127.0.0.1", 9000) is False
+
+
+def _raise_oserror(*a, **k):
+    raise OSError("schreibgeschützt")
+
+
+def test_register_server_refuses_when_marker_fails_and_vault_initialised(
+    home, monkeypatch, capsys
+):
+    from openjarvis.security import idle_lock as il
+
+    _vault(home)
+    monkeypatch.setattr(il.os, "replace", _raise_oserror)
+    with pytest.raises(SystemExit):
+        il.register_server("127.0.0.1", 9000)
+    assert "server-running.json" in capsys.readouterr().err
+
+
+def test_register_server_tolerates_marker_failure_without_vault(home, monkeypatch):
+    from openjarvis.security import idle_lock as il
+
+    monkeypatch.setattr(il.os, "replace", _raise_oserror)
+    il.register_server("127.0.0.1", 9000)
 
 
 def test_marker_of_live_foreign_server_aborts(home, monkeypatch):
@@ -370,7 +455,6 @@ def test_stale_marker_does_not_block_lock(home, monkeypatch):
         json.dumps({"pid": 999, "started": None, "host": "h", "port": 1})
     )
     monkeypatch.setattr(il, "_process_alive", lambda pid, started: False)
-    monkeypatch.setattr(il, "_probe", lambda h, p: False)
     monkeypatch.setattr("openjarvis.cli.daemon_cmd._read_pid", lambda: None)
     assert il._wait_and_lock(123) is True
     assert dl.is_locked(home)

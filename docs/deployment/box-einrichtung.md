@@ -186,7 +186,11 @@ Eine Beispieldatei liegt unter `configs/openjarvis/examples/autarkie-box.toml` (
   durchgereicht werden (siehe [API-Server](api-server.md#running-behind-a-reverse-proxy)).
 - **Auto-Sperre:** Sie setzt einen eingerichteten Tresor voraus. Danach muss jemand mit der
   Passphrase `jarvis datalock unlock` ausführen und `jarvis serve` neu starten. Der Ablauf
-  ist bisher nur in Einzeltests geprüft. Testen Sie ihn einmal mit `idle_lock_minutes = 2`.
+  ist mit echtem `jarvis serve` geprüft (Details in der
+  [Anleitung](../user-guide/autarkie-sicherheit.md)). Ein fremdes Programm auf dem
+  konfigurierten Port verhindert das Sperren nicht. Testen Sie ihn trotzdem einmal
+  mit `idle_lock_minutes = 2`. Kann `server-running.json` im Konfigurationsordner
+  nicht geschrieben werden, startet `jarvis serve` bei eingerichtetem Tresor nicht.
 
 Optional: Schlüsselvernichtung nach Fehlversuchen. Das ist endgültig; Hinweise stehen
 unter [Crypto-Erase](../user-guide/autarkie-sicherheit.md#crypto-erase-optional).

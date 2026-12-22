@@ -871,9 +871,9 @@ def serve(
 
     from openjarvis.server.daemon import run_server
 
-    from openjarvis.security.idle_lock import clear_server_marker, write_server_marker
+    from openjarvis.security.idle_lock import clear_server_marker, register_server
 
-    write_server_marker(bind_host, bind_port)
+    register_server(bind_host, bind_port)
     try:
         run_server(app, host=bind_host, port=bind_port, log_level="info")
     finally:

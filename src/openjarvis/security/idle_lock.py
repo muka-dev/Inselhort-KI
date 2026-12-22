@@ -163,8 +163,11 @@ def _marker_path():
     return get_config_dir() / MARKER_NAME
 
 
-def write_server_marker(host: str, port: int) -> None:
-    """Von ``serve`` beim Start: PID, Startzeit und Adresse dieses Servers."""
+def write_server_marker(host: str, port: int) -> bool:
+    """Von ``serve`` beim Start: PID, Startzeit und Adresse dieses Servers.
+
+    True = Marke geschrieben, False = nicht schreibbar (siehe ``register_server``).
+    """
     import json
 
     global _bind
@@ -183,6 +186,29 @@ def write_server_marker(host: str, port: int) -> None:
         os.replace(tmp, path)
     except OSError:
         logger.debug("Server-Marker nicht schreibbar", exc_info=True)
+        return False
+    return True
+
+
+def register_server(host: str, port: int) -> None:
+    """Marke schreiben; bei eingerichtetem Tresor ohne Marke nicht starten.
+
+    Ohne Marke könnte der Auto-Sperr-Prozess diesen Server nicht erkennen und
+    unter ihm sperren (Datenverlust). Ohne Tresor wird nie gesperrt, dann genügt
+    ein Hinweis im Log.
+    """
+    if write_server_marker(host, port):
+        return
+    from openjarvis.security import datalock
+
+    if datalock.is_initialised():
+        print(
+            f"Fehler: {MARKER_NAME} ist nicht schreibbar ({_marker_path()}). "
+            "Ohne diese Datei kann die Auto-Sperre nicht erkennen, dass der Server "
+            "läuft. Bitte Rechte des Konfigurationsordners prüfen und neu starten.",
+            file=sys.stderr,
+        )
+        raise SystemExit(1)
 
 
 def clear_server_marker() -> None:
@@ -197,25 +223,16 @@ def clear_server_marker() -> None:
         pass
 
 
-def _probe(host: str, port: int) -> bool:
-    import socket
-
-    host = "127.0.0.1" if host in ("0.0.0.0", "", "::") else host
-    try:
-        with socket.create_connection((host, int(port)), timeout=0.5):
-            return True
-    except (OSError, ValueError, TypeError):
-        return False
-
-
 def _server_running(
     old_pid: int | None = None, host: str | None = None, port: int | None = None
 ) -> bool:
-    """Läuft (schon wieder) ein Server?
+    """Läuft (schon wieder) ein OpenJarvis-Server mit DIESEM Konfigurationsordner?
 
     Zählt als "läuft": (1) Marker mit lebender, vom alten Server verschiedener
-    PID, (2) in server.json registrierter Daemon, (3) Port des alten Servers
-    antwortet, (4) Port aus der Konfiguration antwortet.
+    PID und passender Startzeit, (2) in server.json registrierter Daemon.
+    Es wird bewusst kein Port geprüft: Jeder ``serve`` schreibt die Marke, und ein
+    fremdes Programm auf dem Port darf das Sperren nicht verhindern.
+    ``host``/``port`` bleiben nur der Aufrufkompatibilität wegen.
     """
     import json
 
@@ -229,17 +246,7 @@ def _server_running(
     try:
         from openjarvis.cli.daemon_cmd import _read_pid
 
-        if _read_pid():
-            return True
-    except Exception:
-        pass
-    if host and port and _probe(host, port):
-        return True
-    try:
-        from openjarvis.core.config import load_config
-
-        cfg = load_config().server
-        return _probe(cfg.host, cfg.port)
+        return bool(_read_pid())
     except Exception:
         return False
 
@@ -257,7 +264,8 @@ def _wait_and_lock(
 
     Regel: gesperrt wird nur, wenn (1) der alte Server innerhalb ``deadline``
     endet, (2) der Tresor nicht schon gesperrt ist und (3) vor JEDEM Versuch
-    kein Server registriert ist bzw. am Port lauscht. Sonst Abbruch mit Logeintrag.
+    kein Server (Marke oder Daemon-Eintrag) registriert ist. Sonst Abbruch mit
+    Logeintrag.
     Dauerhafte Fehler (DatalockError) werden nicht wiederholt, nur OSError.
     """
     from openjarvis.security import datalock
@@ -355,6 +363,7 @@ __all__ = [
     "IdleLockMiddleware",
     "clear_server_marker",
     "last_autolock_failure",
+    "register_server",
     "schedule_lock_on_exit",
     "watch",
     "write_server_marker",

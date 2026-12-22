@@ -248,9 +248,17 @@ Ehrlich gesagt, damit Sie die Box richtig einsetzen:
   ist ein Beispiel, nicht verifiziert). Kontrollieren Sie den Zustand
   zusätzlich in Windows selbst. Gleiches gilt für Datenlaufwerke außer dem
   Systemlaufwerk.
-- **Auto-Sperre:** Der Ablauf von „Leerlauf bis gesperrte Daten“ ist bisher nur
-  in Einzeltests geprüft, nicht im Gesamtbetrieb. Prüfen Sie ihn nach der
-  Einrichtung einmal mit kurzer Zeit (z. B. `idle_lock_minutes = 2`).
+- **Auto-Sperre:** Der Ablauf „Leerlauf bis gesperrte Daten“ ist mit echtem
+  `jarvis serve` (`idle_lock_minutes = 1`) geprüft: Der Server fährt nach der
+  Leerlaufzeit herunter und der Tresor ist danach gesperrt, auch wenn ein fremdes
+  Programm auf dem in der Konfiguration eingetragenen Port lauscht. Ob ein Server
+  „wieder läuft“, entscheidet allein die Marke `server-running.json` (PID und
+  Startzeit) bzw. der Daemon-Eintrag im selben Konfigurationsordner, nie ein
+  Port. Läuft dort ein anderer OpenJarvis-Server, wird nicht gesperrt (geprüft).
+  Nicht geprüft: Windows-Dienst/Neustart des Rechners mitten im Ablauf und
+  Linux/macOS. Prüfen Sie den Ablauf nach der Einrichtung trotzdem einmal mit
+  kurzer Zeit (z. B. `idle_lock_minutes = 2`). Kann `server-running.json` nicht
+  geschrieben werden, startet `jarvis serve` bei eingerichtetem Tresor nicht.
 - **Strom und Elektrik:** Alles, was an 230 V angeschlossen oder verändert wird
   (Batterie/USV, Wechselrichter, Netzumschaltung, Solar), macht eine Elektrofachkraft.
   Firewall, Software und Einrichtung macht die IT-Person. Die Dokumentation ersetzt
