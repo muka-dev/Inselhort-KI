@@ -137,12 +137,19 @@ def test_status_text():
     assert disk_check.status_text(None) == "nicht feststellbar"
 
 
-def test_enforce_aborts_only_on_false_with_switch():
+def test_enforce_treats_unknown_as_failure(capsys):
     with pytest.raises(SystemExit) as e:
         disk_check.enforce(False, require=True)
     assert e.value.code == 1
     assert disk_check.enforce(False, require=False)  # Warnung
-    assert disk_check.enforce(None, require=True)  # nie Abbruch bei None
+    with pytest.raises(SystemExit) as e:
+        disk_check.enforce(None, require=True)
+    assert e.value.code == 1
+    assert "allow_unknown_disk_encryption" in capsys.readouterr().err
+    assert disk_check.enforce(None, require=False)  # Warnung
+    assert disk_check.enforce(None, require=True, allow_unknown=True)  # Warnung
+    with pytest.raises(SystemExit):  # die Ausnahme gilt nie für "unverschlüsselt"
+        disk_check.enforce(False, require=True, allow_unknown=True)
     assert disk_check.enforce(True, require=True) is None
 
 

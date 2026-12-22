@@ -1514,8 +1514,13 @@ class SecurityConfig:
     capabilities: CapabilitiesConfig = field(default_factory=CapabilitiesConfig)
     # Minuten ohne Anfrage bis zur Auto-Sperre des Datentresors; 0 = aus.
     idle_lock_minutes: int = 30
-    # True: Serverstart bricht ab, wenn die Systemplatte unverschlüsselt ist.
+    # True: Datentresor nach jedem Serverende sperren (nicht nur bei Leerlauf).
+    lock_on_exit: bool = False
+    # True: Serverstart bricht ab, wenn die Systemplatte nicht nachweislich
+    # verschlüsselt ist; "nicht feststellbar" zählt als Fehlschlag, außer
+    # allow_unknown_disk_encryption ist gesetzt.
     require_disk_encryption: bool = False
+    allow_unknown_disk_encryption: bool = False
     # True: Netzwächter (Ebene 4) blockiert jeden Ausgang außer Loopback, bis
     # ``jarvis egress allow`` ihn mit 2FA freigibt. Standard aus, die
     # Autarkie-Box-Konfiguration setzt es auf true.

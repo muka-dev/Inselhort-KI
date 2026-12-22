@@ -107,11 +107,14 @@ def status_text(result: bool | None) -> str:
     return "nicht feststellbar"
 
 
-def enforce(result: bool | None, require: bool) -> str | None:
+def enforce(
+    result: bool | None, require: bool, *, allow_unknown: bool = False
+) -> str | None:
     """Bewertet das Prüfergebnis für den Serverstart.
 
-    Bricht mit ``SystemExit(1)`` ab, wenn die Platte unverschlüsselt ist und
-    ``require`` gesetzt ist. Sonst: Warntext (oder None, wenn alles gut).
+    Mit ``require`` startet der Server nur bei nachgewiesener Verschlüsselung:
+    ``SystemExit(1)`` bei unverschlüsselter Platte und auch, wenn sich der Zustand
+    nicht feststellen lässt (außer ``allow_unknown``). Sonst: Warntext oder None.
     """
     if result is False:
         if require:
@@ -126,6 +129,15 @@ def enforce(result: bool | None, require: bool) -> str | None:
             "Bei Diebstahl sind die Daten lesbar."
         )
     if result is None:
+        if require and not allow_unknown:
+            sys.stderr.write(
+                "Abbruch: Die Plattenverschlüsselung ist nicht feststellbar, "
+                "[security] require_disk_encryption ist aber aktiviert. Meist "
+                "fehlen Administratorrechte. Entweder den Server mit diesen "
+                "Rechten starten oder die Verschlüsselung selbst prüfen und dann "
+                "[security] allow_unknown_disk_encryption = true setzen.\n"
+            )
+            raise SystemExit(1)
         return (
             "Warnung: Plattenverschlüsselung nicht feststellbar "
             "(z. B. fehlende Administratorrechte)."
