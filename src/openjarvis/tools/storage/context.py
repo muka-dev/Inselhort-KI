@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, List, Optional, Sequence
@@ -64,7 +65,8 @@ def _trusted_results(
 
 _MAX_LABEL = 80
 _CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]+")
-_SOURCE_LINE = re.compile(r"(?im)^([ \t]*)\[\s*Source\s*:")
+_SOURCE_TAG = re.compile(r"\[\s*Source\s*:", re.IGNORECASE)
+_INVISIBLE = re.compile("[\u200b-\u200f\u2060\ufeff\u00ad]")
 
 
 def sanitize_label(label: str) -> str:
@@ -77,7 +79,11 @@ def sanitize_label(label: str) -> str:
 
 def _neutralise_content(content: str) -> str:
     """Verhindert, dass Textinhalt ein eigenes Quellen-Etikett vortäuscht."""
-    text = _SOURCE_LINE.sub(r"\1(Source:", str(content or ""))
+    text = str(content or "")
+    text = re.sub(r"\r\n|\r|\u2028|\u2029", "\n", text)
+    text = _INVISIBLE.sub("", text)
+    text = unicodedata.normalize("NFKC", text)
+    text = _SOURCE_TAG.sub("(Source:", text)
     return re.sub(r"\n{3,}", "\n\n", text)
 
 
