@@ -116,13 +116,17 @@ class HttpRequestTool(BaseTool):
         body = params.get("body")
         timeout = params.get("timeout", 30)
 
-        _rust = None
-        try:
-            from openjarvis._rust_bridge import get_rust_module
+        from openjarvis.security.egress import egress_blocked_by_default
 
-            _rust = get_rust_module()
-        except ImportError:
-            pass
+        _rust = None
+        # Der Rust-Client öffnet eigene Sockets und umginge den Netzwächter.
+        if not egress_blocked_by_default():
+            try:
+                from openjarvis._rust_bridge import get_rust_module
+
+                _rust = get_rust_module()
+            except ImportError:
+                pass
         if _rust is not None and not headers:
             try:
                 content = _rust.HttpRequestTool().execute(url, method, body)

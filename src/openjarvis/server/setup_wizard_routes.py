@@ -269,6 +269,11 @@ async def setup_pull(request: Request) -> StreamingResponse:
         raise HTTPException(status_code=400, detail="Invalid model selection.")
     if body.get("confirmed") is not True:
         raise HTTPException(status_code=403, detail="Download not confirmed.")
+    from openjarvis.security.egress import model_pull_refusal
+
+    refusal = model_pull_refusal(model)
+    if refusal:
+        raise HTTPException(status_code=403, detail=refusal)
     host = _ollama_host(request)
 
     async def events() -> AsyncIterator[str]:

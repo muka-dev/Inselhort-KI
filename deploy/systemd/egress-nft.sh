@@ -8,6 +8,8 @@
 #   egress-nft.sh --apply             Regeln setzen (braucht root)
 #   egress-nft.sh --remove            Regeln entfernen (braucht root)
 # Optionen:
+#   --persist               mit --apply: auch nach einem Neustart aktiv (eigene
+#                           Regeldatei + systemd-Dienst); --remove räumt beides weg
 #   --allow-dns IP[,IP...]  DNS (UDP/TCP 53) nur zu diesen Servern (z. B. Router)
 #   --allow-ntp             NTP (UDP 123) erlauben; sonst driftet die Uhr
 #   --allow-dhcp            (Standard, nur der Klarheit halber)
@@ -19,12 +21,17 @@ MODE="--dry-run"
 DNS=""
 NTP=0
 DHCP=1
+PERSIST=0
+RULES_FILE="/etc/inselhort/egress.nft"
+UNIT="inselhort-egress.service"
+UNIT_FILE="/etc/systemd/system/${UNIT}"
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --dry-run|--apply|--remove) MODE="$1" ;;
     --allow-dns) shift; DNS="${1:-}" ;;
     --allow-ntp) NTP=1 ;;
+    --persist) PERSIST=1 ;;
     --allow-dhcp) DHCP=1 ;;
     --no-dhcp) DHCP=0 ;;
     *) echo "Unbekannte Option: $1" >&2; exit 2 ;;
@@ -69,6 +76,33 @@ regeln() {
   echo "}"
 }
 
+# Ersetzt die Tabelle in einem Schritt (nft lädt eine Datei ganz oder gar nicht).
+regeldatei() {
+  echo "table inet ${TABLE}"
+  echo "delete table inet ${TABLE}"
+  regeln
+}
+
+dienst() {
+  cat <<EOF
+[Unit]
+Description=InselHort Netzsperre (nftables)
+DefaultDependencies=no
+Wants=network-pre.target
+After=nftables.service
+Before=network-pre.target shutdown.target
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=${1} -f ${RULES_FILE}
+
+[Install]
+WantedBy=sysinit.target
+EOF
+}
+
 braucht_root() {
   if [ "$(id -u)" -ne 0 ]; then
     echo "Dieser Schritt braucht root (sudo)." >&2
@@ -87,18 +121,40 @@ case "$MODE" in
   --dry-run)
     echo "# Trockenlauf, es wird nichts verändert. Geplante Regeln:"
     regeln
+    if [ "$PERSIST" -eq 1 ]; then
+      echo "# Dauerhaft: ${RULES_FILE}"
+      regeldatei
+      echo "# Dauerhaft: ${UNIT_FILE}"
+      dienst "$(command -v nft || echo /usr/sbin/nft)"
+    else
+      echo "# HINWEIS: Ohne --persist gelten die Regeln nur bis zum Neustart."
+    fi
     warnung
     ;;
   --apply)
     braucht_root
     command -v nft >/dev/null || { echo "nft nicht gefunden." >&2; exit 1; }
     warnung
-    nft delete table inet "${TABLE}" 2>/dev/null || true
-    regeln | nft -f -
+    regeldatei | nft -f -
+    if [ "$PERSIST" -eq 1 ]; then
+      install -d -m 755 "$(dirname "$RULES_FILE")"
+      regeldatei > "$RULES_FILE"
+      dienst "$(command -v nft)" > "$UNIT_FILE"
+      systemctl daemon-reload
+      systemctl enable "$UNIT"
+    else
+      echo "HINWEIS: Nach einem Neustart ist die Sperre weg. Dauerhaft: --apply --persist"
+    fi
     echo "Netzsperre aktiv (Tabelle ${TABLE}). Entfernen: $0 --remove"
     ;;
   --remove)
     braucht_root
+    if [ -e "$UNIT_FILE" ]; then
+      systemctl disable "$UNIT" || true
+      rm -f "$UNIT_FILE"
+      systemctl daemon-reload
+    fi
+    rm -f "$RULES_FILE"
     nft delete table inet "${TABLE}" 2>/dev/null || true
     echo "Netzsperre entfernt."
     ;;

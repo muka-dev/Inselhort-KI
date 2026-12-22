@@ -35,8 +35,11 @@ Regeln:
   gewollt.
 
 Ehrliche Grenze: Eine Wächter-Schicht in Python kann native Erweiterungen und
-andere Prozesse nicht aufhalten, auch DNS-Anfragen über das Betriebssystem
-nicht. Die harte Schicht sind die Firewall-Skripte
+andere Prozesse nicht aufhalten (MCP-Server über stdio, Kanal-Brücken,
+``shell_exec``/``code_interpreter``, Ollama), auch DNS-Anfragen über das
+Betriebssystem nicht. ``http_request`` nutzt deshalb bei aktivem Wächter nicht den
+Rust-Client, und Downloads über Ollama brauchen eine Freigabe
+(``model_pull_refusal``). Die harte Schicht sind die Firewall-Skripte
 ``deploy/windows/egress-firewall.ps1`` und ``deploy/systemd/egress-nft.sh``.
 """
 
@@ -61,6 +64,7 @@ from openjarvis.security import totp as _totp
 ACK = "ICH ERLAUBE DATENVERKEHR NACH DRAUSSEN"
 MAX_HOURS = 24
 CACHE_SECONDS = 1.0
+OLLAMA_REGISTRY = "registry.ollama.ai"
 
 
 class EgressError(RuntimeError):
@@ -314,6 +318,34 @@ def block_egress_configured() -> bool:
         return data.get("security", {}).get("block_egress") is True
     except (OSError, ValueError, AttributeError):
         return False
+
+
+def egress_blocked_by_default() -> bool:
+    """Ist der Wächter in diesem Prozess aktiv oder in der Konfiguration an?"""
+    return guard_installed() or block_egress_configured()
+
+
+def model_pull_refusal(model: str) -> str | None:
+    """Ablehnungstext für einen Modell-Download über Ollama, sonst None.
+
+    Ollama ist ein eigener Prozess auf Loopback und lädt am Wächter vorbei.
+    Deshalb braucht der Auftrag dazu eine Freigabe für die Registry.
+    """
+    if not egress_blocked_by_default():
+        return None
+    name = model.strip()
+    for scheme in ("https://", "http://"):
+        name = name.removeprefix(scheme)
+    first, sep, _ = name.partition("/")
+    # "host/ns/modell" nennt eine eigene Registry, "ns/modell" nicht.
+    named = sep and ("." in first or ":" in first or first.lower() == "localhost")
+    host = first.partition(":")[0] if named else OLLAMA_REGISTRY
+    if host_allowed(host):
+        return None
+    return (
+        "Der Netzwächter ist aktiv: Modelle werden nur nach einer Freigabe geladen. "
+        f"Bitte zuerst 'jarvis egress allow {host}' ausführen."
+    )
 
 
 # ---------------------------------------------------------------------------
