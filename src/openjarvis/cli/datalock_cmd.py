@@ -16,13 +16,23 @@ def datalock() -> None:
 
 
 @datalock.command()
-def init() -> None:
+@click.option(
+    "--neu-anlegen",
+    is_flag=True,
+    help="Neuen Tresor trotz vernichtetem Schlüssel/alten .enc-Dateien anlegen.",
+)
+def init(neu_anlegen: bool) -> None:
     """Richtet den Tresor ein (einmalig, Passphrase festlegen)."""
+    if neu_anlegen:
+        click.echo("ACHTUNG: Alte verschlüsselte Daten bleiben für immer unbrauchbar.")
+        satz = click.prompt(f"Zur Bestätigung eingeben: {dl.NEW_SENTENCE}\n")
+        if satz != dl.NEW_SENTENCE:
+            raise click.ClickException("Bestätigung falsch. Nichts wurde geändert.")
     passphrase = click.prompt(
         "Neue Passphrase", hide_input=True, confirmation_prompt="Wiederholen"
     )
     try:
-        dl.init(passphrase)
+        dl.init(passphrase, force_new=neu_anlegen)
     except dl.DatalockError as exc:
         raise click.ClickException(str(exc)) from exc
     click.echo("Datentresor eingerichtet.")

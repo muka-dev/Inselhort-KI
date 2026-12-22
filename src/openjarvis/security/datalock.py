@@ -65,9 +65,17 @@ erzeugen). Zählregeln:
   erhält eine JSON-Zeile (ts, reason). Die ``.enc``-Dateien bleiben, sind ohne
   Schlüssel aber wertlos. Danach melden ``unlock`` und ``status`` den
   vernichteten Zustand statt „Falsche Passphrase“.
-* Einschalten braucht Bestätigungssatz UND richtige Passphrase (auch diese
-  Prüfung zählt als Fehlversuch). Wer ``datalock-state.json`` löscht, setzt
+* Einschalten braucht Bestätigungssatz UND richtige Passphrase (eine falsche
+  zählt dort nur dann als Fehlversuch, wenn Crypto-Erase bereits scharf ist). Wer ``datalock-state.json`` löscht, setzt
   den Zähler zurück, braucht dazu aber Dateizugriff (Ebene 1 schützt).
+* Zähler, Prüfung und Löschen laufen unter einer prozessübergreifenden Sperre
+  (``datalock-state.lock``, O_EXCL, veraltet nach 10 s): parallele Versuche
+  gehen nicht verloren und der Schlüssel wird genau einmal vernichtet. Die
+  Erase-Marke (``datalock-erase.log``) wird VOR dem Überschreiben geschrieben.
+* Ein neuer Tresor nach Erase braucht ``init(force_new=True)`` (CLI:
+  ``init --neu-anlegen``); das setzt Zähler und Schwelle zurück und legt die
+  Marke als ``datalock-erase.log.alt`` ab. Alte ``.enc``-Dateien bleiben
+  unbrauchbar.
 
 Hinweis: Überschreiben mit Nullen ist auf SSDs und Journaling-Dateisystemen
 NICHT verlässlich. Die Plattenverschlüsselung (Ebene 1) bleibt Pflicht.
@@ -76,6 +84,7 @@ NICHT verlässlich. Die Plattenverschlüsselung (Ebene 1) bleibt Pflicht.
 from __future__ import annotations
 
 import base64
+import contextlib
 import hashlib
 import json
 import os
@@ -136,7 +145,10 @@ def _kek(passphrase: bytes, salt: bytes) -> bytes:
 
 def _write_atomic(path: Path, data: bytes) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
+    if path.suffix == ".json":  # Schlüssel-/Zustandsdatei: parallele Schreiber
+        tmp = path.with_name(f"{path.name}.{os.getpid()}.{secrets.token_hex(4)}.tmp")
+    else:
+        tmp = path.with_name(path.name + ".tmp")
     with open(tmp, "wb") as fh:
         fh.write(data)
         fh.flush()
@@ -156,13 +168,32 @@ def _is_enc(name: str) -> bool:
     return name.endswith(".enc") and _is_target(name[: -len(".enc")])
 
 
-def init(passphrase: str, *, data_dir: Path | None = None) -> None:
-    """Legt den Tresor-Schlüssel an (einmalig)."""
+NEW_SENTENCE = "ICH WEISS, DASS ALTE DATEN UNBRAUCHBAR BLEIBEN"
+
+
+def init(
+    passphrase: str, *, data_dir: Path | None = None, force_new: bool = False
+) -> None:
+    """Legt den Tresor-Schlüssel an (einmalig).
+
+    Nach einem Crypto-Erase oder bei vorhandenen ``*.enc``-Dateien nur mit
+    ``force_new=True``: Die alten Dateien bleiben dann dauerhaft unbrauchbar.
+    """
     pw = _check_pass(passphrase)
     d = _dir(data_dir)
     key_path = d / KEY_FILE
     if key_path.exists():
         raise DatalockError("Der Datentresor ist bereits eingerichtet.")
+    erased = (d / ERASE_LOG).exists()
+    old_enc = d.is_dir() and any(_is_enc(p.name) for p in d.iterdir() if p.is_file())
+    if (erased or old_enc) and not force_new:
+        raise DatalockError(
+            "Es gibt noch "
+            + ("einen vernichteten Schlüssel" if erased else "verschlüsselte Dateien")
+            + ", die zu keinem neuen Schlüssel passen würden: Die alten Daten "
+            "blieben für immer unbrauchbar. Nur mit ausdrücklicher Bestätigung "
+            "neu anlegen ('jarvis datalock init --neu-anlegen')."
+        )
     priv = X25519PrivateKey.generate()
     pub = priv.public_key().public_bytes(
         serialization.Encoding.Raw, serialization.PublicFormat.Raw
@@ -187,6 +218,17 @@ def init(passphrase: str, *, data_dir: Path | None = None) -> None:
         "scrypt": _SCRYPT,
     }
     _write_atomic(key_path, json.dumps(state).encode("utf-8"))
+    if _state_path(d).exists():
+        with _state_lock(d):
+            st = _read_state(d)
+            st["failures"] = 0
+            st["crypto_erase_after"] = 0
+            _write_state(d, st)
+    log = d / ERASE_LOG
+    if log.exists():
+        with open(d / (ERASE_LOG + ".alt"), "a", encoding="utf-8") as fh:
+            fh.write(log.read_text(encoding="utf-8"))
+        log.unlink(missing_ok=True)
 
 
 def _state_path(d: Path) -> Path:
@@ -218,15 +260,45 @@ def failure_count(data_dir: Path | None = None) -> int:
 
 
 def is_erased(data_dir: Path | None = None) -> bool:
-    """Wurde der Schlüssel per Crypto-Erase vernichtet?"""
-    d = _dir(data_dir)
-    return (d / ERASE_LOG).exists() and not (d / KEY_FILE).exists()
+    """Wurde der Schlüssel per Crypto-Erase vernichtet (Marke vorhanden)?"""
+    return (_dir(data_dir) / ERASE_LOG).exists()
 
 
 ERASED_MSG = (
     "Der Tresor-Schlüssel wurde nach zu vielen Fehlversuchen vernichtet. "
     "Die verschlüsselten Daten sind unwiederbringlich verloren."
 )
+_LOCK_STALE = 10.0
+_LOCK_WAIT = 60.0
+
+
+@contextlib.contextmanager
+def _state_lock(d: Path):
+    """Prozessübergreifende Sperre (O_EXCL-Datei; veraltet nach 10 s)."""
+    d.mkdir(parents=True, exist_ok=True)
+    path = d / "datalock-state.lock"
+    deadline = time.monotonic() + _LOCK_WAIT
+    while True:
+        try:
+            fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+            os.close(fd)
+            break
+        except FileExistsError:
+            try:
+                if time.time() - path.stat().st_mtime > _LOCK_STALE:
+                    path.unlink(missing_ok=True)
+                    continue
+            except OSError:
+                pass
+            if time.monotonic() > deadline:
+                raise DatalockError(
+                    "Der Tresor ist gerade durch einen anderen Vorgang gesperrt."
+                ) from None
+            time.sleep(0.02)
+    try:
+        yield
+    finally:
+        path.unlink(missing_ok=True)
 
 
 def _unwrap(key: dict, pw: bytes) -> X25519PrivateKey:
@@ -239,51 +311,72 @@ def _unwrap(key: dict, pw: bytes) -> X25519PrivateKey:
 
 
 def _erase_key(d: Path, reason: str) -> None:
+    """Vernichtet den Schlüssel (idempotent). Marke zuerst, dann Nullen, dann löschen."""
+    log = d / ERASE_LOG
+    if not log.exists():
+        line = json.dumps(
+            {"ts": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "reason": reason}
+        )
+        with open(log, "a", encoding="utf-8") as fh:
+            fh.write(line + "\n")
+            fh.flush()
+            os.fsync(fh.fileno())
     path = d / KEY_FILE
+    problem: OSError | None = None
     try:
         size = path.stat().st_size
         with open(path, "r+b") as fh:
             fh.write(b"\x00" * size)
             fh.flush()
             os.fsync(fh.fileno())
-    finally:
+    except FileNotFoundError:
+        pass
+    except OSError as exc:
+        problem = exc
+    try:
         path.unlink(missing_ok=True)
-    line = json.dumps(
-        {"ts": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "reason": reason}
-    )
-    with open(d / ERASE_LOG, "a", encoding="utf-8") as fh:
-        fh.write(line + "\n")
-        fh.flush()
-        os.fsync(fh.fileno())
+    except OSError as exc:
+        problem = problem or exc
+    if problem is not None:
+        raise DatalockError(
+            ERASED_MSG + f" (Hinweis: Überschreiben/Löschen meldete: {problem})"
+        ) from problem
 
 
 def _verify_passphrase(d: Path, key: dict, pw: bytes) -> X25519PrivateKey:
     """Prüft die Passphrase; zählt Fehlversuche (Zähler VOR der Prüfung)."""
-    limit = crypto_erase_after(d)
-    state = _read_state(d)
-    if limit:
+    if not crypto_erase_after(d):
+        try:
+            return _unwrap(key, pw)
+        except (InvalidTag, ValueError) as exc:
+            raise DatalockError("Falsche Passphrase.") from exc
+    with _state_lock(d):
+        if is_erased(d):  # anderer Vorgang war schneller: Rest zu Ende bringen
+            _erase_key(d, "")
+            raise DatalockError(ERASED_MSG)
+        limit = crypto_erase_after(d)
+        state = _read_state(d)
         state["failures"] = failure_count(d) + 1
         _write_state(d, state)
-    try:
-        priv = _unwrap(key, pw)
-    except (InvalidTag, ValueError) as exc:
-        if limit and state["failures"] >= limit:
-            _erase_key(d, f"{state['failures']} aufeinanderfolgende Fehlversuche")
-            raise DatalockError(
-                "Zu viele Fehlversuche: Der Tresor-Schlüssel wurde vernichtet. "
-                "Die Daten sind unwiederbringlich verloren."
-            ) from exc
-        msg = "Falsche Passphrase."
-        if limit:
-            msg += (
-                f" Noch {limit - state['failures']} Versuch(e), danach wird "
-                "der Schlüssel vernichtet."
-            )
-        raise DatalockError(msg) from exc
-    if limit:
+        try:
+            priv = _unwrap(key, pw)
+        except (InvalidTag, ValueError) as exc:
+            if limit and state["failures"] >= limit:
+                _erase_key(d, f"{state['failures']} aufeinanderfolgende Fehlversuche")
+                raise DatalockError(
+                    "Zu viele Fehlversuche: Der Tresor-Schlüssel wurde vernichtet. "
+                    "Die Daten sind unwiederbringlich verloren."
+                ) from exc
+            msg = "Falsche Passphrase."
+            if limit:
+                msg += (
+                    f" Noch {limit - state['failures']} Versuch(e), danach wird "
+                    "der Schlüssel vernichtet."
+                )
+            raise DatalockError(msg) from exc
         state["failures"] = 0
         _write_state(d, state)
-    return priv
+        return priv
 
 
 def set_crypto_erase(
@@ -304,14 +397,17 @@ def set_crypto_erase(
     d = _dir(data_dir)
     key = _read_key(d)
     _verify_passphrase(d, key, pw)
-    state = _read_state(d)
-    state["crypto_erase_after"] = after
-    state["failures"] = 0
-    _write_state(d, state)
+    with _state_lock(d):
+        state = _read_state(d)
+        state["crypto_erase_after"] = after
+        state["failures"] = 0
+        _write_state(d, state)
 
 
 def _read_key(d: Path) -> dict:
     if is_erased(d):
+        with contextlib.suppress(DatalockError):
+            _erase_key(d, "")  # unterbrochene Vernichtung zu Ende bringen
         raise DatalockError(ERASED_MSG)
     try:
         data = json.loads((d / KEY_FILE).read_text(encoding="utf-8"))

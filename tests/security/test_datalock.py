@@ -402,3 +402,168 @@ def test_cli_crypto_erase_flow(tmp_path, monkeypatch) -> None:
     assert "Papier" in ok.output
     st = r.invoke(datalock, ["status"]).output
     assert "Crypto-Erase: nach 5" in st and "Fehlversuche: 0" in st
+
+
+# --- Fix-Runde 1 ---------------------------------------------------------
+
+NEW_SENTENCE = "ICH WEISS, DASS ALTE DATEN UNBRAUCHBAR BLEIBEN"
+
+
+def _erase_now(d: Path, n: int = 3) -> None:
+    dl.lock(data_dir=d)
+    _arm(d, n)
+    for i in range(n):
+        with pytest.raises(dl.DatalockError):
+            dl.unlock("falsch", data_dir=d)
+
+
+def test_init_after_erase_refused_without_force(box: Path) -> None:
+    _erase_now(box)
+    with pytest.raises(dl.DatalockError, match="neu-anlegen"):
+        dl.init(PASS, data_dir=box)
+    assert not (box / "datalock-key.json").exists()
+
+
+def test_init_with_old_enc_refused_without_force(box: Path) -> None:
+    dl.lock(data_dir=box)
+    (box / "datalock-key.json").unlink()
+    with pytest.raises(dl.DatalockError):
+        dl.init(PASS, data_dir=box)
+    dl.init(PASS, data_dir=box, force_new=True)
+    assert (box / "datalock-key.json").exists()
+
+
+def test_fresh_vault_after_erase_resets_and_survives_wrong_passphrase(
+    box: Path,
+) -> None:
+    _erase_now(box)
+    dl.init("neu", data_dir=box, force_new=True)
+    assert not dl.is_erased(box)
+    assert (box / "datalock-erase.log.alt").exists()
+    assert not (box / "datalock-erase.log").exists()
+    assert dl.crypto_erase_after(box) == 0
+    assert dl.failure_count(box) == 0
+    with pytest.raises(dl.DatalockError, match="Falsche Passphrase"):
+        dl.unlock("falsch", data_dir=box)
+    assert (box / "datalock-key.json").exists()
+
+
+def test_cli_init_neu_anlegen_needs_sentence(tmp_path, monkeypatch) -> None:
+    from click.testing import CliRunner
+
+    from openjarvis.cli.datalock_cmd import datalock
+
+    monkeypatch.setenv("OPENJARVIS_HOME", str(tmp_path))
+    r = CliRunner()
+    assert r.invoke(datalock, ["init"], input="pw1\npw1\n").exit_code == 0
+    dl.set_crypto_erase(3, "pw1", SENTENCE)
+    for _ in range(3):
+        with pytest.raises(dl.DatalockError):
+            dl.unlock("falsch")
+    assert r.invoke(datalock, ["init"], input="pw2\npw2\n").exit_code != 0
+    bad = r.invoke(datalock, ["init", "--neu-anlegen"], input="nein\npw2\npw2\n")
+    assert bad.exit_code != 0
+    assert not (tmp_path / "datalock-key.json").exists()
+    ok = r.invoke(
+        datalock, ["init", "--neu-anlegen"], input=f"{NEW_SENTENCE}\npw2\npw2\n"
+    )
+    assert ok.exit_code == 0, ok.output
+    assert (tmp_path / "datalock-key.json").exists()
+
+
+def test_parallel_wrong_attempts_at_threshold_erase_once(box: Path) -> None:
+    import threading
+
+    dl.lock(data_dir=box)
+    _arm(box, 4)
+    _fails(box, 2)  # N-2; zwei parallele Versuche erreichen die Schwelle
+    errors: list[BaseException] = []
+    msgs: list[str] = []
+
+    def attempt() -> None:
+        try:
+            dl.unlock("falsch", data_dir=box)
+        except dl.DatalockError as exc:
+            msgs.append(str(exc))
+        except BaseException as exc:  # noqa: BLE001
+            errors.append(exc)
+
+    ts = [threading.Thread(target=attempt) for _ in range(3)]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    assert errors == []
+    assert not (box / "datalock-key.json").exists()
+    log = (box / "datalock-erase.log").read_text(encoding="utf-8").splitlines()
+    assert len(log) == 1
+    assert len(msgs) == 3
+    assert sum("Zu viele Fehlversuche" in m for m in msgs) == 1
+
+
+def test_parallel_wrong_attempts_not_undercounted(box: Path) -> None:
+    import threading
+
+    dl.lock(data_dir=box)
+    _arm(box, 20)
+    errors: list[BaseException] = []
+
+    def attempt() -> None:
+        try:
+            dl.unlock("falsch", data_dir=box)
+        except dl.DatalockError:
+            pass
+        except BaseException as exc:  # noqa: BLE001
+            errors.append(exc)
+
+    ts = [threading.Thread(target=attempt) for _ in range(10)]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    assert errors == []
+    assert dl.failure_count(box) == 10
+    assert not list(box.glob("*.lock"))
+
+
+def test_stale_lock_is_broken(box: Path) -> None:
+    dl.lock(data_dir=box)
+    _arm(box, 5)
+    lk = box / "datalock-state.lock"
+    lk.write_bytes(b"")
+    old = lk.stat().st_mtime - 60
+    os.utime(lk, (old, old))
+    with pytest.raises(dl.DatalockError, match="Falsche"):
+        dl.unlock("falsch", data_dir=box)
+    assert dl.failure_count(box) == 1
+
+
+def test_erase_is_idempotent(box: Path) -> None:
+    _erase_now(box)
+    dl._erase_key(box, "nochmal")  # kein FileNotFoundError
+    assert len((box / "datalock-erase.log").read_text().splitlines()) == 1
+    with pytest.raises(dl.DatalockError, match="vernichtet"):
+        dl.unlock(PASS, data_dir=box)
+
+
+def test_marker_written_before_overwrite(box: Path, monkeypatch) -> None:
+    dl.lock(data_dir=box)
+    _arm(box, 3)
+    real_open = open
+
+    def crashing(path, mode="r", *a, **k):
+        if str(path).endswith("datalock-key.json") and "r+b" in mode:
+            raise OSError("Platte weg")
+        return real_open(path, mode, *a, **k)
+
+    monkeypatch.setattr("builtins.open", crashing)
+    with pytest.raises(dl.DatalockError, match="vernichtet"):
+        dl._erase_key(box, "test")
+    monkeypatch.undo()
+    assert (box / "datalock-erase.log").exists()  # Marke vorher geschrieben
+    assert not (box / "datalock-key.json").exists()  # unlink trotzdem erfolgt
+
+
+def test_interrupted_erase_is_finished_by_next_unlock(box: Path) -> None:
+    dl.lock(data_dir=box)
+    (box / "datalock-erase.log").write_text('{"ts":"x","reason":"y"}\n')
+    assert (box / "datalock-key.json").exists()
+    with pytest.raises(dl.DatalockError, match="vernichtet"):
+        dl.unlock(PASS, data_dir=box)
+    assert not (box / "datalock-key.json").exists()
