@@ -108,6 +108,10 @@ async def login(request: Request):
     throttle.reset(key)
     sessions: SessionStore = request.app.state.login_sessions
     token = sessions.create(username, now=now)
+    # Nur die erfolgreiche Anmeldung zählt für die Auto-Sperre, nie ein Fehlversuch.
+    idle = getattr(request.app.state, "idle_lock", None)
+    if idle is not None:
+        idle.touch()
     response = JSONResponse({"username": username})
     response.set_cookie(
         SESSION_COOKIE,

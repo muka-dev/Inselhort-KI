@@ -53,6 +53,12 @@ WATCH_INTERVAL = 5.0
 # Passive Ereignis-Abos bleiben dauerhaft offen und dürfen den Leerlauf nicht
 # verhindern. WebSockets zählen nur auf der Positivliste (Chat-Stream).
 ACTIVE_WS_PATHS = ("/v1/chat/stream",)
+# Vom AuthMiddleware in den ASGI-Scope geschrieben: "Anmeldung ist aktiv" (Schlüssel
+# oder Login konfiguriert) und "diese Anfrage wurde angemeldet". Ohne AuthMiddleware
+# (Standardinstallation nur auf Loopback, weder Login noch API-Key) gibt es keine
+# angemeldete Anfrage; dort zählt weiterhin jede Anfrage als Nutzung.
+SCOPE_AUTH_ACTIVE = "openjarvis.auth_active"
+SCOPE_AUTHENTICATED = "openjarvis.authenticated"
 
 
 class IdleLock:
@@ -93,8 +99,13 @@ def is_background(scope) -> bool:  # noqa: ANN001
 class IdleLockMiddleware:
     """Reines ASGI-Middleware: Anfragen und WebSockets zählen, solange sie laufen.
 
-    ``QUIET_PATHS`` und Hintergrundabfragen zählen nicht. Die Zählung endet erst,
-    wenn die Antwort (auch ein Stream) fertig ist oder ein Fehler auftritt.
+    ``QUIET_PATHS`` und Hintergrundabfragen zählen nicht. Ist eine Anmeldung
+    aktiv, zählen nur angemeldete HTTP-Anfragen (Sitzungs-Cookie oder API-Key auf
+    geschützten Pfaden); offene Pfade wie ``/`` oder ``/auth/login`` und abgewiesene
+    Anfragen zählen nicht. Ein WebSocket zählt erst, nachdem der Handler ihn nach
+    der Anmeldung angenommen hat. Eine erfolgreiche Anmeldung zählt in der
+    Login-Route. Die Zählung endet erst, wenn die Antwort (auch ein Stream) fertig
+    ist oder ein Fehler auftritt.
     """
 
     def __init__(self, app, idle: IdleLock) -> None:  # noqa: ANN001
@@ -109,14 +120,39 @@ class IdleLockMiddleware:
             or (kind == "http" and scope.get("method") == "GET" and path in QUIET_PATHS)
             or is_background(scope)
             or (kind == "websocket" and path not in ACTIVE_WS_PATHS)
+            or (
+                kind == "http"
+                and scope.get(SCOPE_AUTH_ACTIVE)
+                and not scope.get(SCOPE_AUTHENTICATED)
+            )
         ):
             await self.app(scope, receive, send)
+            return
+        if kind == "websocket":
+            await self._websocket(scope, receive, send)
             return
         self._idle.begin()
         try:
             await self.app(scope, receive, send)
         finally:
             self._idle.end()
+
+    async def _websocket(self, scope, receive, send) -> None:  # noqa: ANN001
+        """Zählen ab ``websocket.accept``; die Handler nehmen erst nach Anmeldung an."""
+        counting = False
+
+        async def counting_send(message) -> None:  # noqa: ANN001
+            nonlocal counting
+            if message.get("type") == "websocket.accept" and not counting:
+                counting = True
+                self._idle.begin()
+            await send(message)
+
+        try:
+            await self.app(scope, receive, counting_send)
+        finally:
+            if counting:
+                self._idle.end()
 
 
 _WAIT_AND_LOCK = (

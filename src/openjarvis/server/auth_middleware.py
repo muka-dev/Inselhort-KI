@@ -12,7 +12,12 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
-from openjarvis.security.idle_lock import ACTIVE_WS_PATHS, is_background
+from openjarvis.security.idle_lock import (
+    ACTIVE_WS_PATHS,
+    SCOPE_AUTH_ACTIVE,
+    SCOPE_AUTHENTICATED,
+    is_background,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -93,6 +98,8 @@ class AuthMiddleware(BaseHTTPMiddleware):
         # preflight is identified by both headers required by the CORS protocol.
         if self._is_cors_preflight(request):
             return await call_next(request)
+        # Für die Auto-Sperre: Nur angemeldete Anfragen zählen als Nutzung.
+        request.scope[SCOPE_AUTH_ACTIVE] = True
         if self._sessions is not None and self._requires_auth(request.url.path):
             return await self._dispatch_with_login(request, call_next)
         if self._api_key and self._requires_auth(request.url.path):
@@ -109,6 +116,7 @@ class AuthMiddleware(BaseHTTPMiddleware):
                     {"detail": "Invalid API key"},
                     status_code=401,
                 )
+            request.scope[SCOPE_AUTHENTICATED] = True
         return await call_next(request)
 
     async def _dispatch_with_login(self, request: Request, call_next):  # noqa: ANN001
@@ -116,6 +124,7 @@ class AuthMiddleware(BaseHTTPMiddleware):
         if auth and self._api_key:
             scheme, _, token = auth.partition(" ")
             if scheme.lower() == "bearer" and _api_keys_match(token, self._api_key):
+                request.scope[SCOPE_AUTHENTICATED] = True
                 return await call_next(request)
         cookie = request.cookies.get(SESSION_COOKIE, "")
         # Hintergrundabfragen verlängern die Sitzung nicht (siehe idle_lock).
@@ -126,6 +135,7 @@ class AuthMiddleware(BaseHTTPMiddleware):
                 return JSONResponse(
                     {"detail": "CSRF-Prüfung fehlgeschlagen"}, status_code=403
                 )
+            request.scope[SCOPE_AUTHENTICATED] = True
             return await call_next(request)
         return JSONResponse({"detail": "Anmeldung erforderlich"}, status_code=401)
 
