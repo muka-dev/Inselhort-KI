@@ -549,3 +549,11 @@ Or in `config.toml`:
 host = "127.0.0.1"
 port = 8000
 ```
+
+### Login, Netzwächter und Datentresor
+
+Für Boxen mit sensiblen Daten: Mit `[security.login] enabled = true` verlangt der Server
+eine Anmeldung (Passwort + 2FA, Cookie `oj_session`, CSRF-Header) und darf dann auch an
+Nicht-Loopback-Adressen binden. Mit `[security] block_egress = true` sperrt der Server
+jeden Ausgang außer Loopback. Ist der Datentresor gesperrt, startet `jarvis serve` nicht.
+Einrichtung: [Box einrichten](box-einrichtung.md).

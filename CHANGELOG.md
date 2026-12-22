@@ -65,6 +65,15 @@ stack with `mss`/`Pillow` fallbacks on other platforms. Adds the
 `JARVIS_NUM_CTX` environment variable to tune the Ollama context window
 (default `16384`).
 
+**Autarkie-Box security documentation (German).** A new user guide
+(`docs/user-guide/autarkie-sicherheit.md`) and setup guide
+(`docs/deployment/box-einrichtung.md`) cover the five protection layers (disk
+encryption check, `jarvis datalock` data vault, login with 2FA, `jarvis egress`
+network guard, host binding / idle lock / optional crypto-erase), a printable
+recovery sheet, a move procedure, lost-2FA-device recovery and the honest
+limits. The firewall scripts (`egress-firewall.ps1`, `egress-nft.sh`) are
+documented as dry-run-tested only; the egress guard runs only inside `serve`.
+
 ### Fixed
 
 **Apple Silicon energy was never measured, only modelled.**
