@@ -7,15 +7,18 @@ müssen und wo der Schutz endet. Die technische Einrichtung steht in
 
 ## Was die Box schützt
 
-Die Box gibt Ihre Daten nicht ins Internet. Sie sind zusätzlich in fünf Ebenen
-gesichert. Jede Ebene deckt einen anderen Fall ab:
+Die Box ist darauf ausgelegt, Ihre Daten nicht ins Internet zu geben, und schützt sie
+in fünf Ebenen. Jede Ebene deckt einen anderen Fall ab. **Die Ebenen gelten erst, wenn
+Sie sie nach [Box einrichten](../deployment/box-einrichtung.md) eingeschaltet haben.**
+Insbesondere der Netzwächter ist in einer Standardinstallation **aus**
+(`block_egress = false`).
 
 | Ebene | Maßnahme | Schützt, wenn … |
 |---|---|---|
 | 1 Gerät | Vollplattenverschlüsselung (BitLocker, LUKS, FileVault) | die Platte ausgebaut oder die Box gestohlen wird |
 | 2 Daten | Datentresor: alle Datenbanken der Box liegen verschlüsselt (AES-256-GCM), der Schlüssel kommt aus Ihrer Passphrase | jemand Zugriff auf die Dateien hat, ohne die Passphrase zu kennen |
 | 3 Zugang | Anmeldung mit Passwort und Zwei-Faktor-Code, kurze Sitzungen, Sperre nach Fehlversuchen | jemand im selben Netz oder vor dem Bildschirm sitzt |
-| 4 Netz | Standardmäßig kein Ausgang ins Internet; Freigabe nur befristet und mit 2FA-Code | Software oder ein Modell Daten nach draußen senden will |
+| 4 Netz | Nach dem Einschalten (`block_egress = true`) kein Ausgang ins Internet; Freigabe nur befristet und mit 2FA-Code | Software oder ein Modell Daten nach draußen senden will |
 | 5 Umzug und Leerlauf | Auf anderer Hardware ist zusätzlich der 2FA-Code nötig; automatische Sperre bei Inaktivität; optional Schlüsselvernichtung nach Fehlversuchen | die Box transportiert, umgesteckt oder unbeaufsichtigt gelassen wird |
 
 Ebene 1 ist Pflicht. Ebene 2 ergänzt sie, ersetzt sie aber nicht (Gründe unter
@@ -72,7 +75,8 @@ angenommen. Der Server startet nicht, solange die Daten gesperrt sind.
 jarvis datalock lock
 ```
 
-**Automatische Sperre:** Nach 30 Minuten ohne Anfrage (`idle_lock_minutes`, `0` = aus)
+**Automatische Sperre:** Nach 30 Minuten ohne Anfrage (`idle_lock_minutes`, Standard
+bereits 30, `0` = aus; setzt einen eingerichteten Tresor voraus)
 fährt der Server herunter und sperrt die Daten. Danach muss jemand mit der Passphrase
 entsperren und den Server neu starten. Ob ein Fehler beim Sperren aufgetreten ist,
 steht unter `jarvis datalock status`.
@@ -81,7 +85,8 @@ Eine **falsche Passphrase** ändert nichts an den Dateien. Sie bleiben verschlü
 
 ### Das Netz freigeben (selten)
 
-Die Box ist so eingestellt, dass nichts nach draußen darf (`block_egress = true`).
+Der Netzwächter sperrt alles nach draußen, **sobald `block_egress = true` gesetzt ist**.
+Der Standard ist `false`; die Beispielkonfiguration `autarkie-box.toml` setzt es auf `true`.
 Wenn Sie ausnahmsweise etwas brauchen, z. B. ein Modell herunterladen:
 
 ```bash
@@ -106,69 +111,26 @@ was die Software nach draußen schicken wollte.
 Werkzeuge, mit denen das Modell Befehle ausführen oder Dateien ändern kann, sind aus
 und nur befristet mit 2FA-Code freizugeben. Die einmalige Einrichtung des
 2FA-Codes für Betreiberaktionen (`jarvis restricted-tools setup`) ist in
-[Box einrichten](../deployment/box-einrichtung.md#6-2fa-fur-den-betreiber-einrichten) beschrieben.
+[Box einrichten](../deployment/box-einrichtung.md#2-2fa-fur-den-betreiber-einrichten) beschrieben.
 
 ## Wiederherstellungsblatt
 
 Ohne Passphrase sind gesperrte Daten **nicht wiederherstellbar**. Es gibt keine
-Hintertür. Drucken Sie dieses Blatt aus, füllen Sie es von Hand aus und bewahren
-Sie es **getrennt von der Box** auf (Tresor, Schließfach, versiegelter Umschlag beim
-Steuerberater oder Notar). Nicht in einer Datei auf der Box und nicht im selben Schrank.
+Hintertür. Auch die Schlüsseldatei `datalock-key.json` ist unersetzlich: Geht sie
+verloren, sind die verschlüsselten Dateien selbst mit der richtigen Passphrase weg.
 
----
+Das [Wiederherstellungsblatt](wiederherstellungsblatt.md) ist eine eigene Seite zum
+Ausdrucken. Füllen Sie es von Hand aus und bewahren Sie es **getrennt von der Box**
+auf (Tresor, Schließfach, versiegelter Umschlag beim Steuerberater oder Notar). Nicht
+als Datei auf der Box und nicht im selben Schrank. Die Passphrase selbst gehört nicht
+auf das Blatt, wenn Sie sie sich sicher merken können; dann genügt ein Hinweis.
+Sonst notieren Sie sie getrennt vom Blatt.
 
-**Wiederherstellungsblatt InselHort-Box**
-
-Gerät / Standort der Box: ______________________________________________
-
-Eingerichtet am (Datum): ____ . ____ . ________
-
-Eingerichtet von: ______________________________________________
-
-**1. Passphrase des Datentresors**
-
-☐ Passphrase ist notiert: ______________________________________________
-
-☐ Sie ist bei einer zweiten, vertrauenswürdigen Person hinterlegt (Name): ____________
-
-**2. Wiederherstellungscodes für den Betreiber-2FA** (jeder Code gilt einmal)
-
-| Nr. | Code | benutzt am |
-|---|---|---|
-| 1 | ____________________ | ____________ |
-| 2 | ____________________ | ____________ |
-| 3 | ____________________ | ____________ |
-| 4 | ____________________ | ____________ |
-| 5 | ____________________ | ____________ |
-| 6 | ____________________ | ____________ |
-| 7 | ____________________ | ____________ |
-| 8 | ____________________ | ____________ |
-| 9 | ____________________ | ____________ |
-| 10 | ____________________ | ____________ |
-
-**3. Wiederherstellungscodes der Login-Benutzer** (je Benutzer eine eigene Liste, Rückseite verwenden)
-
-Benutzer: ______________  ☐ Liste liegt bei
-
-**4. Aufbewahrung**
-
-Ort dieses Blatts: ______________________________________________
-
-Wer hat Zugang: ______________________________________________
-
-Letzte Kontrolle (Blatt noch lesbar und vollständig): ____ . ____ . ________
-
-**5. Zuständige Elektrofachkraft / IT**
-
-Name: ______________________  Telefon: ______________________
-
-Firma: ______________________  E-Mail: ______________________
-
-**6. Crypto-Erase**
-
-☐ aus  ☐ ein, nach ____ falschen Passphrasen (dann sind die Daten ohne dieses Blatt für immer verloren)
-
----
+**Sicherung der Schlüsseldatei:** Kopieren Sie `datalock-key.json` nach dem Einrichten
+auf einen Datenträger, der nicht an der Box hängt (USB-Stick im Tresor). Die Kopie ist
+nur mit der Passphrase brauchbar, aber sie ist die einzige Rettung bei einem
+Plattenschaden. Den Ort der Kopie tragen Sie auf dem Blatt ein. Nach einem
+Passphrasenwechsel oder einem Umzug (die Datei ändert sich) neu kopieren.
 
 ## Umzug der Box
 
@@ -180,7 +142,8 @@ anderem Rechner.
 1. Server stoppen und die Daten sperren: `jarvis datalock lock`
 2. Plattenverschlüsselung des neuen Geräts prüfen, bevor Daten darauf liegen
    (siehe [Box einrichten](../deployment/box-einrichtung.md#1-plattenverschlusselung-einschalten)).
-3. Das Konfigurationsverzeichnis (`~/.openjarvis`) samt gesperrter Daten übertragen.
+3. Eine Kopie von `datalock-key.json` an einen sicheren Ort legen (siehe oben). Dann das
+   Konfigurationsverzeichnis (`~/.openjarvis`) samt gesperrter Daten übertragen.
    Es enthält die Schlüsseldatei `datalock-key.json` und die 2FA-Dateien. Die
    übertragenen Dateien sind selbst verschlüsselt, die Übertragung trotzdem nur über
    Datenträger oder ein internes Netz.
@@ -200,7 +163,7 @@ wurde: Das ist der Zweck der Prüfung. Fragen Sie nach, wer die Box bewegt hat.
 
 1. Mit einem Wiederherstellungscode anmelden. Der Code gilt einmal und steht im Feld
    für den 2FA-Code.
-2. Haben Sie keinen Code mehr, muss die Elektrofachkraft/IT das 2FA des Benutzers
+2. Haben Sie keinen Code mehr, muss die IT-Person das 2FA des Benutzers
    zurücksetzen: Datei `totp-<benutzername>.json` im Konfigurationsordner bewusst
    löschen und `jarvis auth-user setup-2fa <benutzername>` neu ausführen. Neue
    Wiederherstellungscodes aufschreiben, alte Zettel vernichten.
@@ -213,13 +176,19 @@ wurde: Das ist der Zweck der Prüfung. Fragen Sie nach, wer die Box bewegt hat.
    einmalig.
 2. Ohne Codes: Datei `restricted-tools-2fa.json` bewusst löschen und
    `jarvis restricted-tools setup` neu ausführen. Danach neue Codes drucken.
-3. Beim Umzug auf **neue Hardware** passt das neue Geheimnis nicht mehr zum Tresor.
-   Dann hilft nur der Notfallweg unten.
+3. Der Tresor merkt sich einen Fingerabdruck des alten Geheimnisses (`totp_sha256`).
+   Nach einer Zurücksetzung passt das neue Geheimnis nicht mehr dazu. Auf der **bisherigen**
+   Hardware stört das nicht. Bei einem späteren Umzug auf **neue Hardware** hilft dann
+   nur der Notfallweg unten.
 
-**Notfallweg (Konfigurationsordner verloren oder Neuinstallation, Passphrase bekannt):**
-Die Elektrofachkraft/IT entfernt in `datalock-key.json` die beiden Felder `host_fp`
-und `totp_sha256` von Hand. Der nächste `jarvis datalock unlock` bindet die Box
-neu. Das geht nur mit der Passphrase. Dieser Weg ist bewusst Handarbeit.
+**Notfallweg (Konfigurationsordner verloren oder Neuinstallation):**
+Die IT-Person macht zuerst eine Kopie von `datalock-key.json` und entfernt dann in der
+Datei die beiden Felder `host_fp` und `totp_sha256` von Hand (ein Tippfehler im JSON
+macht die Datei unbrauchbar, darum die Kopie). Das Bearbeiten selbst braucht keine
+Passphrase; ohne sie lässt sich der Tresor aber danach nicht entsperren. Der nächste
+`jarvis datalock unlock` bindet die Box neu. Das ist eine reine Richtlinienprüfung:
+Wer Platte, Passphrase und Dateizugriff hat, kann denselben Weg gehen. Er ist bewusst
+Handarbeit und hinterlässt eine Spur im Protokoll.
 
 **Passphrase verloren:** Es gibt keinen Weg zurück. Die Daten sind weg. Bei
 eingeschaltetem Crypto-Erase gilt das schon nach den eingestellten Fehlversuchen.
@@ -239,7 +208,8 @@ jarvis datalock crypto-erase --nach 0    # ausschalten
   löschen kann.
 - Eine richtige Passphrase setzt den Zähler zurück.
 - Wirkung ist endgültig. Ein neuer Tresor danach braucht
-  `jarvis datalock init --neu-anlegen`; alte Daten bleiben unbrauchbar.
+  `jarvis datalock init --neu-anlegen`; die Box verlangt dazu den Satz
+  `ICH WEISS, DASS ALTE DATEN UNBRAUCHBAR BLEIBEN`. Alte Daten bleiben unbrauchbar.
 - Stellen Sie nur ein, wenn Passphrase und Wiederherstellungsblatt sicher aufbewahrt
   sind und niemand die Passphrase oft vertippt.
 - Ist die Zustandsdatei `datalock-state.json` beschädigt, ist Crypto-Erase außer
@@ -254,7 +224,7 @@ Ehrlich gesagt, damit Sie die Box richtig einsetzen:
   Wer als Administrator an der entsperrten Box sitzt, sieht die Daten. Sperren Sie die
   Box, wenn niemand sie braucht; die Auto-Sperre hilft dabei.
 - **SSDs:** Das Überschreiben von Klartext mit Nullen ist auf SSDs und
-  Journaling-Dateisystemen nicht verlässlich. Deshalb ist Ebene 1 (Vollplatten­
+  Journaling-Dateisystemen nicht verlässlich. Deshalb ist Ebene 1 (Vollplatten
   verschlüsselung) Pflicht und Ebene 2 nur die Ergänzung.
 - **Crypto-Erase ist endgültig.** Ohne Passphrase gibt es keinen Weg zurück.
 - **Host-Bindung ist eine Richtlinienprüfung, kein kryptografischer Schutz.** Wer
@@ -264,20 +234,25 @@ Ehrlich gesagt, damit Sie die Box richtig einsetzen:
 - **Netzwächter nur im Server:** Er greift im Prozess `jarvis serve`. Befehle wie
   `jarvis ask` und `jarvis chat` laufen **ohne** Wächter. Die harte Sperre des
   Betriebssystems (Firewall-Skripte) ist deshalb nötig; siehe
-  [Box einrichten](../deployment/box-einrichtung.md#5-netz-sperren).
+  [Box einrichten](../deployment/box-einrichtung.md#7-netz-sperren).
 - **Firewall-Skripte ungetestet:** `deploy/windows/egress-firewall.ps1` und
   `deploy/systemd/egress-nft.sh` laufen ohne `-Apply` bzw. `--apply` nur als Trockenlauf.
-  Sie wurden bisher **nie** mit Anwendung getestet. Lassen Sie sie von der Elektrofachkraft
-  oder IT prüfen und testen, bevor Sie sich darauf verlassen.
+  Sie wurden bisher **nie** mit Anwendung getestet. Das Windows-Skript sperrt auch das Büronetz (nur DHCP, NTP und genannte DNS-Server sind ausgenommen); der Zugriff auf die Box aus dem Büronetz kann dadurch scheitern. Das nftables-Skript lässt bestehende Verbindungen zu. Lassen Sie sie von der IT-Person
+  prüfen und testen, bevor Sie sich darauf verlassen.
 - **Kommandozeile und SDK:** Chat über CLI oder Python-SDK nutzt die Wissensdatenbank
   der Box nicht. Quellenangaben und Dateisuche gibt es nur über den Server.
 - **BitLocker „ausgesetzt“:** Ob die Box den Zustand „Schutz ausgesetzt“ erkennt, ist
   unverifiziert. Die Prüfung liest die Ausgabe von `manage-bde`; für deutsche
-  Windows-Versionen ist das Format nicht geprüft. Kontrollieren Sie den Zustand
+  Windows-Versionen ist das Format nicht geprüft (die Suche nach „Schutz aktiviert“
+  ist ein Beispiel, nicht verifiziert). Kontrollieren Sie den Zustand
   zusätzlich in Windows selbst. Gleiches gilt für Datenlaufwerke außer dem
   Systemlaufwerk.
 - **Auto-Sperre:** Der Ablauf von „Leerlauf bis gesperrte Daten“ ist bisher nur
   in Einzeltests geprüft, nicht im Gesamtbetrieb. Prüfen Sie ihn nach der
   Einrichtung einmal mit kurzer Zeit (z. B. `idle_lock_minutes = 2`).
+- **Strom und Elektrik:** Alles, was an 230 V angeschlossen oder verändert wird
+  (Batterie/USV, Wechselrichter, Netzumschaltung, Solar), macht eine Elektrofachkraft.
+  Firewall, Software und Einrichtung macht die IT-Person. Die Dokumentation ersetzt
+  keine elektrotechnische Abnahme.
 - **Mensch:** Weitergegebene Passphrasen, Codes im Klartext auf der Box und
   Haftnotizen am Bildschirm hebeln alles aus.
