@@ -126,7 +126,9 @@ def test_session_idle_and_absolute_expiry():
 
 def test_session_revoke_and_revoke_all():
     s = SessionStore()
-    a1, a2, b = s.create("anna", now=0), s.create("anna", now=0), s.create("bert", now=0)
+    a1 = s.create("anna", now=0)
+    a2 = s.create("anna", now=0)
+    b = s.create("bert", now=0)
     s.revoke(a1)
     assert not s.valid(a1, now=1)
     s.revoke_all_for("anna")

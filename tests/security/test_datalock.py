@@ -126,7 +126,8 @@ def test_unlock_replaces_leftover_tmp(box: Path) -> None:
 
 
 def test_flipped_bit_in_public_key_aborts_lock(box: Path) -> None:
-    import base64, json
+    import base64
+    import json
 
     kp = box / dl.KEY_FILE
     k = json.loads(kp.read_text())
@@ -140,7 +141,8 @@ def test_flipped_bit_in_public_key_aborts_lock(box: Path) -> None:
 
 
 def test_wrong_length_public_key_aborts_lock(box: Path) -> None:
-    import base64, json
+    import base64
+    import json
 
     kp = box / dl.KEY_FILE
     k = json.loads(kp.read_text())
@@ -395,7 +397,9 @@ def test_cli_crypto_erase_flow(tmp_path, monkeypatch) -> None:
     assert r.invoke(datalock, ["init"], input="pw1\npw1\n").exit_code == 0
     bad = r.invoke(datalock, ["crypto-erase", "--nach", "5"], input="nein\npw1\n")
     assert bad.exit_code != 0
-    bad = r.invoke(datalock, ["crypto-erase", "--nach", "2"], input=f"{SENTENCE}\npw1\n")
+    bad = r.invoke(
+        datalock, ["crypto-erase", "--nach", "2"], input=f"{SENTENCE}\npw1\n"
+    )
     assert bad.exit_code != 0
     ok = r.invoke(datalock, ["crypto-erase", "--nach", "5"], input=f"{SENTENCE}\npw1\n")
     assert ok.exit_code == 0, ok.output

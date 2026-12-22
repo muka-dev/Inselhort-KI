@@ -102,7 +102,9 @@ def set_password(username: str, password: str) -> None:
     _check_username(username)
     raw = _normalize(password)
     if raw is None:
-        raise AccountError("Das Passwort ist leer, zu lang oder enthält ungültige Zeichen.")
+        raise AccountError(
+            "Das Passwort ist leer, zu lang oder enthält ungültige Zeichen."
+        )
     if len(unicodedata.normalize("NFC", password)) < MIN_PASSWORD_LENGTH:
         raise AccountError(
             f"Das Passwort ist zu kurz (mindestens {MIN_PASSWORD_LENGTH} Zeichen)."
@@ -123,7 +125,9 @@ def create_user(username: str, password: str) -> None:
     """Neues Konto; lehnt ab, wenn es den Benutzer schon gibt."""
     _check_username(username)
     if user_exists(username):
-        raise AccountError("Dieser Benutzer existiert schon. Passwort ändern: set-password.")
+        raise AccountError(
+            "Dieser Benutzer existiert schon. Passwort ändern: set-password."
+        )
     set_password(username, password)
 
 

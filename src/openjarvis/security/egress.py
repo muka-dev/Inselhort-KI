@@ -50,9 +50,10 @@ import os
 import socket
 import threading
 import time
-import tomllib
 from pathlib import Path
 from typing import Any
+
+import tomllib
 
 from openjarvis.core.paths import get_config_dir
 from openjarvis.security import totp as _totp
@@ -304,7 +305,7 @@ def any_allowed(now: float | None = None) -> bool:
 
 
 def block_egress_configured() -> bool:
-    """Liest ``[security] block_egress`` direkt aus der TOML (billig, ohne Hardwareprüfung)."""
+    """Liest ``[security] block_egress`` direkt aus der TOML (billig, ohne Hardware)."""
     try:
         env = os.environ.get("OPENJARVIS_CONFIG")
         path = Path(env).expanduser() if env else get_config_dir() / "config.toml"
@@ -370,7 +371,7 @@ def _matches(e: dict[str, Any], name: str) -> bool:
 
 
 def _reresolve(name: str, now: float) -> bool:
-    """CDN-Fall: unbekannte IP, aber vielleicht gehört sie zu einem freigegebenen Namen."""
+    """CDN-Fall: unbekannte IP, vielleicht zu einem freigegebenen Namen gehörig."""
     if not _is_ip(name):
         return False
     for e in _cached_active(now):

@@ -217,7 +217,8 @@ def test_session_expires_absolute(box, clock):
 def test_lockout_after_five_failures(app_client):
     client, _, box, clock = app_client
     for _ in range(5):
-        assert login(client, box, clock, password="falsches passwort 99").status_code == 401
+        r = login(client, box, clock, password="falsches passwort 99")
+        assert r.status_code == 401
     r = login(client, box, clock)  # korrekt, aber gesperrt
     assert r.status_code == 429
     assert "Retry-After" in r.headers
@@ -283,7 +284,11 @@ def test_lone_surrogate_password_is_401_not_500(app_client):
 
 def test_non_json_body_is_400_not_500(app_client):
     client, *_ = app_client
-    r = client.post("/auth/login", content=b"\xff\xfe", headers={"content-type": "application/json"})
+    r = client.post(
+        "/auth/login",
+        content=b"\xff\xfe",
+        headers={"content-type": "application/json"},
+    )
     assert r.status_code == 400
 
 
@@ -411,7 +416,9 @@ def test_parallel_burst_cannot_exceed_five_hash_evaluations(box, clock, monkeypa
         transport = httpx.ASGITransport(app=app)
         async with httpx.AsyncClient(transport=transport, base_url="http://t") as c:
             body = {"username": "anna", "password": "falsches passwort 99", "code": "1"}
-            rs = await asyncio.gather(*[c.post("/auth/login", json=body) for _ in range(20)])
+            rs = await asyncio.gather(
+                *[c.post("/auth/login", json=body) for _ in range(20)]
+            )
             return [r.status_code for r in rs]
 
     codes = asyncio.run(run())

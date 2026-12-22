@@ -17,7 +17,6 @@ import sys
 import time
 from typing import Callable
 
-
 logger = logging.getLogger(__name__)
 
 HEALTH_PATH = "/health"
@@ -138,7 +137,7 @@ def _create_time(pid: int) -> float | None:
 
 
 def _process_alive(pid: int, started: float | None) -> bool:
-    """Lebt genau dieser Prozess noch (PID-Wiederverwendung und Zombies zählen nicht)?"""
+    """Lebt genau dieser Prozess noch (PID-Wiederverwendung/Zombie zählt nicht)?"""
     try:
         import psutil
 

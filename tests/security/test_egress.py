@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
+import _socket
 import asyncio
 import json
 import socket
 import time
 
-import _socket
 import pytest
 
 from openjarvis.security import egress
@@ -412,17 +412,21 @@ def test_entry_without_2fa_secret_ignored(home):
 
 
 def test_overlong_until_ignored(home):
-    secret = _enroll()
+    _enroll()
     key = egress._key()
     far = time.time() + 30 * 86400
     (home / "egress.json").write_text(
-        json.dumps({"entries": [egress._seal(key, "203.0.113.5", ["203.0.113.5"], far)]}),
+        json.dumps(
+            {"entries": [egress._seal(key, "203.0.113.5", ["203.0.113.5"], far)]}
+        ),
         encoding="utf-8",
     )
     assert egress.status()["allowed"] == []
     ok = time.time() + 3600
     (home / "egress.json").write_text(
-        json.dumps({"entries": [egress._seal(key, "203.0.113.5", ["203.0.113.5"], ok)]}),
+        json.dumps(
+            {"entries": [egress._seal(key, "203.0.113.5", ["203.0.113.5"], ok)]}
+        ),
         encoding="utf-8",
     )
     assert [e["host"] for e in egress.status()["allowed"]] == ["203.0.113.5"]

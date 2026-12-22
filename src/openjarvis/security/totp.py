@@ -85,7 +85,9 @@ def _hotp(secret_b32: str, counter: int) -> str:
     try:
         key = base64.b32decode(secret_b32, casefold=True)
     except (binascii.Error, ValueError) as exc:
-        raise TotpError("Das 2FA-Geheimnis ist beschädigt. 2FA neu einrichten.") from exc
+        raise TotpError(
+            "Das 2FA-Geheimnis ist beschädigt. 2FA neu einrichten."
+        ) from exc
     digest = hmac.new(key, struct.pack(">Q", counter), hashlib.sha1).digest()
     offset = digest[-1] & 0x0F
     value = struct.unpack(">I", digest[offset : offset + 4])[0] & 0x7FFFFFFF

@@ -67,7 +67,8 @@ def test_windows_both_fail_returns_none():
 
 
 def test_windows_unparseable_returns_none():
-    assert disk_encrypted("win32", _runner({"manage-bde": "???", "powershell": ""})) is None
+    runner = _runner({"manage-bde": "???", "powershell": ""})
+    assert disk_encrypted("win32", runner) is None
 
 
 def test_linux_crypt_found():
@@ -112,7 +113,8 @@ def test_linux_findmnt_fails_returns_none():
 
 def test_macos_filevault_on_and_off():
     assert disk_encrypted("darwin", _runner({"fdesetup": "FileVault is On.\n"})) is True
-    assert disk_encrypted("darwin", _runner({"fdesetup": "FileVault is Off.\n"})) is False
+    off = _runner({"fdesetup": "FileVault is Off.\n"})
+    assert disk_encrypted("darwin", off) is False
 
 
 def test_unknown_platform_returns_none():

@@ -140,7 +140,9 @@ async def status(request: Request):
     return {
         "login_enabled": True,
         "authenticated": valid,
-        "username": sessions.username_for(token, now=_clock(request)) if valid else None,
+        "username": (
+            sessions.username_for(token, now=_clock(request)) if valid else None
+        ),
     }
 
 

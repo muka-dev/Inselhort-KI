@@ -89,7 +89,10 @@ def _rr(score, doc_id, title=""):
     from openjarvis.tools.storage._stubs import RetrievalResult
 
     return RetrievalResult(
-        content="x", score=score, source="s", metadata={"doc_id": doc_id, "title": title}
+        content="x",
+        score=score,
+        source="s",
+        metadata={"doc_id": doc_id, "title": title},
     )
 
 

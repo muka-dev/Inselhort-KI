@@ -869,9 +869,8 @@ def serve(
             "authenticated requests to your instance."
         )
 
-    from openjarvis.server.daemon import run_server
-
     from openjarvis.security.idle_lock import clear_server_marker, register_server
+    from openjarvis.server.daemon import run_server
 
     register_server(bind_host, bind_port)
     try:

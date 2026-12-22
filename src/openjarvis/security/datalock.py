@@ -66,8 +66,9 @@ erzeugen). Zählregeln:
   Schlüssel aber wertlos. Danach melden ``unlock`` und ``status`` den
   vernichteten Zustand statt „Falsche Passphrase“.
 * Einschalten braucht Bestätigungssatz UND richtige Passphrase (eine falsche
-  zählt dort nur dann als Fehlversuch, wenn Crypto-Erase bereits scharf ist). Wer ``datalock-state.json`` löscht, setzt
-  den Zähler zurück, braucht dazu aber Dateizugriff (Ebene 1 schützt).
+  zählt dort nur dann als Fehlversuch, wenn Crypto-Erase bereits scharf ist). Wer
+  ``datalock-state.json`` löscht, setzt den Zähler zurück, braucht dazu aber
+  Dateizugriff (Ebene 1 schützt).
 * Zähler, Prüfung und Löschen laufen unter einer prozessübergreifenden Sperre
   (``datalock-state.lock``, O_EXCL, veraltet nach 10 s): parallele Versuche
   gehen nicht verloren und der Schlüssel wird genau einmal vernichtet. Die
@@ -423,7 +424,7 @@ def _unwrap(key: dict, pw: bytes) -> X25519PrivateKey:
 
 
 def _erase_key(d: Path, reason: str) -> None:
-    """Vernichtet den Schlüssel (idempotent). Marke zuerst, dann Nullen, dann löschen."""
+    """Vernichtet den Schlüssel (idempotent): Marke, dann Nullen, dann löschen."""
     log = d / ERASE_LOG
     if log.exists() and _fresh_key_behind_marker(d):
         return  # veraltete Marke: den neuen Schlüssel nie zerstören
