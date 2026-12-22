@@ -396,6 +396,12 @@ def start(
     bind_host = host or config.server.host
     bind_port = port if port is not None else config.server.port
 
+    # Hier prüfen, damit die Meldung im Terminal steht und nicht nur im server.log.
+    # Die Marke schreibt erst der gestartete ``serve``.
+    from openjarvis.security.idle_lock import prepare_start
+
+    prepare_start()
+
     # Build command to run jarvis serve
     cmd = [sys.executable, "-m", "openjarvis.cli", "serve"]
     if host:
@@ -501,6 +507,14 @@ def stop() -> None:
 
     clear_server_state(pid)
     console.print(f"[green]Server stopped[/green] (PID {pid}).")
+
+    from openjarvis.security.datalock import DatalockError
+    from openjarvis.security.idle_lock import server_stopped
+
+    try:
+        server_stopped(load_config().security.lock_on_exit is True)
+    except DatalockError as exc:
+        raise click.ClickException(str(exc)) from exc
 
 
 @daemon.command()

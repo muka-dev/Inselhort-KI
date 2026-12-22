@@ -12,21 +12,35 @@ Dateiformat ``<name>.enc``::
     + AES-256-GCM(Klartext) + Tag
 
 Der Schlüssel entsteht je Datei per ECDH (ephemeral ↔ Tresor-Schlüssel) und
-HKDF-SHA256; der Dateiname ist als Zusatzdaten (AAD) gebunden.
+HKDF-SHA256; der Dateiname (in Unterordnern der relative Pfad mit ``/``) ist als
+Zusatzdaten (AAD) gebunden. Welche Dateien dazugehören, steht in
+``datalock_files``.
 
-Abbruchsicherheit (Stromausfall): Je Datei wird erst ``<name>.enc.tmp``
-geschrieben und per fsync gesichert, dann per ``replace`` aktiviert. Erst danach
-wird der Klartext per Umbenennung in ``<name>.shred`` abgesetzt, mit Nullen
-überschrieben und gelöscht. Regeln beim erneuten Lauf:
+Zwei Begriffe: ``is_locked`` = es gibt verschlüsselte (oder halb bearbeitete)
+Dateien, der Server darf nicht starten. ``is_fully_locked`` = zusätzlich liegt
+kein Klartext mehr da. Nur dann gilt der Tresor als GESPERRT.
 
-* Klartext UND ``.enc`` vorhanden: die vorhandene ``.enc`` wird NIE ersetzt
-  (sie könnte die einzige Kopie echter Daten sein, der Klartext z. B. eine
-  frisch angelegte leere Datenbank). Der Klartext wird stattdessen als
-  ``<stamm>.konflikt-<zeit><endung>.enc`` zusätzlich abgelegt; ``unlock``
-  stellt beide Dateien wieder her.
-* ``<name>.tmp`` (Klartext-Rest eines abgebrochenen ``unlock``) wird vernichtet.
-* ``.enc.tmp`` ist immer unvollständig und wird verworfen.
-* ``.shred`` ist nur Rest eines Überschreibens und wird vernichtet.
+``lock`` je Datenbank samt Begleitdateien (oder Einzeldatei):
+
+1. Klartext in ``<name>.locking`` umbenennen. Ist eine Datei belegt, wird alles
+   zurückbenannt, die Gruppe als „noch offen“ gemeldet und weitergemacht.
+2. ``<name>.enc.tmp`` schreiben (fsync), dann per ``replace`` aktivieren.
+3. Erst danach ``.locking`` mit Nullen überschreiben und löschen.
+
+Nach einem Abbruch räumt der nächste ``lock``/``unlock`` auf: ``.locking`` ohne
+``.enc`` ist der einzige Bestand und wird zurückbenannt, ``.locking`` neben einer
+``.enc`` wird vernichtet, ``.enc.tmp`` ist unvollständig und wird verworfen.
+Bleibt Klartext übrig, wirft ``lock`` ``LockIncomplete`` (nie ein Erfolg);
+erneutes ``lock`` macht dort weiter.
+
+Klartext UND ``.enc`` desselben Namens gibt es nur, wenn ein Programm die Datei
+im gesperrten Zustand neu angelegt hat. Die ``.enc`` wird NIE ersetzt; ``lock``
+legt den Klartext (samt Begleitdateien) als ``<stamm>.konflikt-<zeit>…`` ab,
+``unlock`` stellt beide Fassungen wieder her.
+
+``unlock`` schreibt erst alle Dateien als ``<name>.entsperrt.tmp``, dann das
+Protokoll ``datalock-unlock.json`` und benennt erst dann um. Bricht es vorher ab,
+ist nichts verändert; danach führt der nächste Lauf es zu Ende.
 
 Host-Bindung (Ebene 5): ``init`` speichert den Fingerabdruck des Rechners
 (``host_fp``). Weicht er beim ``unlock`` ab, ist zusätzlich ein gültiger
@@ -38,7 +52,8 @@ Schlüsseldatei ändern (siehe ``hostbind``). Alte Schlüsseldateien ohne
 
 Zusätzlich steht ``totp_sha256`` (SHA-256 des Betreiber-2FA-Geheimnisses) in der
 Schlüsseldatei, sobald 2FA bestätigt ist (bei ``init``, sonst beim nächsten
-erfolgreichen ``unlock``). Auf einem neuen Rechner muss das 2FA-Geheimnis in
+erfolgreichen ``unlock``; ein ``unlock`` auf demselben Rechner übernimmt auch ein
+neu eingerichtetes 2FA). Auf einem neuen Rechner muss das 2FA-Geheimnis in
 ``restricted-tools-2fa.json`` dazu passen; sonst wird abgelehnt, ohne einen Code
 zu verbrauchen. So kann niemand mit Platte und Passphrase einfach ein eigenes
 2FA einrichten. Auch das ist nur Richtlinie: Wer ``datalock-key.json``
@@ -70,7 +85,7 @@ erzeugen). Zählregeln:
   ``datalock-state.json`` löscht, setzt den Zähler zurück, braucht dazu aber
   Dateizugriff (Ebene 1 schützt).
 * Zähler, Prüfung und Löschen laufen unter einer prozessübergreifenden Sperre
-  (``datalock-state.lock``, O_EXCL, veraltet nach 10 s): parallele Versuche
+  (``datalock-state.lock``, O_EXCL, veraltet nach 30 s): parallele Versuche
   gehen nicht verloren und der Schlüssel wird genau einmal vernichtet. Die
   Erase-Marke (``datalock-erase.log``) wird VOR dem Überschreiben geschrieben.
 * Ein neuer Tresor nach Erase braucht ``init(force_new=True)`` (CLI:
@@ -88,10 +103,12 @@ import base64
 import contextlib
 import hashlib
 import json
+import logging
 import os
 import secrets
 import time
 from pathlib import Path
+from typing import Callable, Iterator
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives import hashes, serialization
@@ -103,14 +120,26 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
 from openjarvis.security import hostbind
+from openjarvis.security.datalock_files import (
+    ENC,
+    MAGIC,
+    UNLOCK_TMP,
+    WORK,
+    Entry,
+    family,
+    fsync_dir,
+    konflikt_name,
+    open_inodes,
+    scan,
+    vault_lock,
+)
 
-MAGIC = b"OJLK1"
 KEY_FILE = "datalock-key.json"
 STATE_FILE = "datalock-state.json"
+UNLOCK_JOURNAL = "datalock-unlock.json"
 ERASE_LOG = "datalock-erase.log"
 ERASE_SENTENCE = "ICH WEISS, DASS DIE DATEN DANN VERLOREN SIND"
 ERASE_MIN, ERASE_MAX = 3, 20
-SUFFIXES = (".db", ".db-wal", ".db-shm")
 _HKDF_INFO = b"inselhort-datalock-v1"
 _SCRYPT = {"n": 2**15, "r": 8, "p": 1}
 _HEADER = len(MAGIC) + 32 + 12
@@ -118,6 +147,22 @@ _HEADER = len(MAGIC) + 32 + 12
 
 class DatalockError(RuntimeError):
     """Datentresor-Aktion fehlgeschlagen."""
+
+
+class LockIncomplete(DatalockError):
+    """``lock`` lief, aber Klartext ist übrig. ``remaining``: Name → Grund."""
+
+    def __init__(self, count: int, remaining: dict[str, str]) -> None:
+        self.count = count
+        self.remaining = remaining
+        names = sorted(remaining)
+        more = f" und {len(names) - 8} weitere" if len(names) > 8 else ""
+        super().__init__(
+            f"Der Tresor ist NICHT vollständig gesperrt ({count} Datei(en) "
+            f"verschlüsselt). Noch im Klartext: {', '.join(names[:8])}{more} "
+            f"({remaining[names[0]]}). Programme beenden, die diese Dateien "
+            "benutzen, und 'jarvis datalock lock' erneut ausführen."
+        )
 
 
 def _dir(data_dir: Path | None) -> Path:
@@ -144,29 +189,25 @@ def _kek(passphrase: bytes, salt: bytes) -> bytes:
     )
 
 
+def _write_sync(path: Path, data: bytes) -> None:
+    with open(path, "wb") as fh:
+        fh.write(data)
+        fh.flush()
+        os.fsync(fh.fileno())
+    try:
+        os.chmod(path, 0o600)
+    except OSError:  # pragma: no cover - Windows
+        pass
+
+
 def _write_atomic(path: Path, data: bytes) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     if path.suffix == ".json":  # Schlüssel-/Zustandsdatei: parallele Schreiber
         tmp = path.with_name(f"{path.name}.{os.getpid()}.{secrets.token_hex(4)}.tmp")
     else:
         tmp = path.with_name(path.name + ".tmp")
-    with open(tmp, "wb") as fh:
-        fh.write(data)
-        fh.flush()
-        os.fsync(fh.fileno())
-    try:
-        os.chmod(tmp, 0o600)
-    except OSError:  # pragma: no cover - Windows
-        pass
+    _write_sync(tmp, data)
     tmp.replace(path)
-
-
-def _is_target(name: str) -> bool:
-    return name.endswith(SUFFIXES)
-
-
-def _is_enc(name: str) -> bool:
-    return name.endswith(".enc") and _is_target(name[: -len(".enc")])
 
 
 NEW_SENTENCE = "ICH WEISS, DASS ALTE DATEN UNBRAUCHBAR BLEIBEN"
@@ -186,7 +227,7 @@ def init(
     if key_path.exists():
         raise DatalockError("Der Datentresor ist bereits eingerichtet.")
     erased = (d / ERASE_LOG).exists()
-    old_enc = d.is_dir() and any(_is_enc(p.name) for p in d.iterdir() if p.is_file())
+    old_enc = is_locked(d)
     if (erased or old_enc) and not force_new:
         raise DatalockError(
             "Es gibt noch "
@@ -546,8 +587,8 @@ def _derive(shared: bytes, eph_pub: bytes, vault_pub: bytes) -> bytes:
     ).derive(shared)
 
 
-def _encrypt_file(src: Path, dst: Path, vault_pub: bytes) -> None:
-    """Verschlüsselt ``src`` atomar nach ``dst`` (.enc)."""
+def _encrypt_file(src: Path, dst: Path, vault_pub: bytes, name: str) -> None:
+    """Verschlüsselt ``src`` atomar nach ``dst`` (.enc); ``name`` ist die AAD."""
     eph = X25519PrivateKey.generate()
     eph_pub = eph.public_key().public_bytes(
         serialization.Encoding.Raw, serialization.PublicFormat.Raw
@@ -555,7 +596,7 @@ def _encrypt_file(src: Path, dst: Path, vault_pub: bytes) -> None:
     shared = eph.exchange(X25519PublicKey.from_public_bytes(vault_pub))
     key = _derive(shared, eph_pub, vault_pub)
     nonce = secrets.token_bytes(12)
-    ct = AESGCM(key).encrypt(nonce, src.read_bytes(), src.name.encode("utf-8"))
+    ct = AESGCM(key).encrypt(nonce, src.read_bytes(), name.encode("utf-8"))
     _write_atomic(dst, MAGIC + eph_pub + nonce + ct)
 
 
@@ -572,9 +613,107 @@ def _shred(path: Path) -> None:
     path.unlink(missing_ok=True)
 
 
-def lock(*, data_dir: Path | None = None) -> int:
-    """Verschlüsselt alle Datenbankdateien; braucht keine Passphrase."""
-    d = _dir(data_dir)
+def _side(d: Path, rel: str, suffix: str) -> Path:
+    return d / (rel + suffix)
+
+
+def _stamp() -> str:
+    return f"{time.strftime('%Y%m%dT%H%M%S')}-{secrets.token_hex(2)}"
+
+
+def _put_back(d: Path, src: Path, rel: str) -> None:
+    """``src`` wird wieder ``rel``; eine inzwischen neue Datei bleibt daneben."""
+    target = d / rel
+    if os.path.lexists(target):
+        os.replace(target, d / konflikt_name(rel, _stamp()))
+    os.replace(src, target)
+
+
+def _recover(d: Path) -> dict[str, str]:
+    """Räumt Reste eines Abbruchs auf; gibt nicht Aufgeräumtes zurück."""
+    left: dict[str, str] = {}
+    journal = d / UNLOCK_JOURNAL
+    if journal.exists():
+        try:
+            try:
+                names = list(json.loads(journal.read_text(encoding="utf-8"))["names"])
+            except (ValueError, KeyError, TypeError):
+                names = []  # defekt: die .enc sind noch da, unten aufräumen
+            _finish_unlock(d, names)
+        except OSError as exc:
+            raise LockIncomplete(
+                0, {UNLOCK_JOURNAL: exc.strerror or str(exc)}
+            ) from exc
+    for e in list(scan(d)):
+        try:
+            if e.kind == "enc_tmp":
+                e.path.unlink(missing_ok=True)
+            elif e.kind == "rest":
+                _shred(e.path)
+            elif e.kind == "work":
+                if _side(d, e.rel, ENC).exists():
+                    _shred(e.path)
+                else:
+                    _put_back(d, e.path, e.rel)
+        except OSError as exc:
+            left[e.rel] = exc.strerror or str(exc)
+    return left
+
+
+def _finish_unlock(d: Path, names: list[str]) -> None:
+    """Zweiter Teil von ``unlock``: umbenennen, ``.enc`` löschen, Protokoll weg."""
+    known = {e.rel for e in scan(d) if e.kind in ("enc", "rest")}
+    for rel in names:
+        if rel not in known:  # schon erledigt (oder kein Tresor-Name)
+            continue
+        tmp, enc = _side(d, rel, UNLOCK_TMP), _side(d, rel, ENC)
+        if tmp.exists():
+            _put_back(d, tmp, rel)
+        if (d / rel).exists():
+            fsync_dir(enc.parent)
+            enc.unlink(missing_ok=True)
+    (d / UNLOCK_JOURNAL).unlink(missing_ok=True)
+
+
+def _lock_group(
+    d: Path, group: list[tuple[str, str]], vault_pub: bytes, busy: set
+) -> None:
+    """Sperrt zusammengehörige Dateien ganz oder gar nicht. (Name, Zielname)"""
+    for rel, _ in group:
+        st = (d / rel).stat()
+        if (st.st_dev, st.st_ino) in busy:
+            raise OSError("von einem laufenden Programm geöffnet")
+    moved: list[tuple[str, str]] = []
+    try:
+        for rel, new in group:
+            work = _side(d, new, WORK)
+            if os.path.lexists(work) or _side(d, new, ENC).exists():
+                raise OSError("Rest eines früheren Laufs ist noch belegt")
+            os.replace(d / rel, work)
+            moved.append((rel, new))
+        for _, new in group:
+            _encrypt_file(_side(d, new, WORK), _side(d, new, ENC), vault_pub, new)
+    except (OSError, MemoryError, OverflowError):
+        for rel, new in moved:  # .enc zuerst weg: .locking ohne .enc ist heilbar
+            _side(d, new, ENC).unlink(missing_ok=True)
+            _put_back(d, _side(d, new, WORK), rel)
+        raise
+    fsync_dir((d / group[0][0]).parent)
+    for _, new in group:
+        _shred(_side(d, new, WORK))
+
+
+def _release_own_logs(d: Path) -> None:
+    """Eigene Protokolldatei (``--verbose``: cli.log) schließen."""
+    log = logging.getLogger("openjarvis")
+    for h in list(log.handlers):
+        if isinstance(h, logging.FileHandler) and d in Path(h.baseFilename).parents:
+            log.removeHandler(h)
+            h.close()
+
+
+def _lock_all(d: Path) -> int:
+    """Wie ``lock``, setzt die gehaltene ``vault_lock`` voraus."""
     key = _read_key(d)
     vault_pub = base64.b64decode(key["public"])
     if len(vault_pub) != 32 or (
@@ -585,40 +724,62 @@ def lock(*, data_dir: Path | None = None) -> int:
             "Der öffentliche Tresor-Schlüssel ist beschädigt. Es wurde nichts "
             "verschlüsselt; bitte datalock-key.json aus der Sicherung wiederherstellen."
         )
-    # Reste früherer Abbrüche
-    for p in d.iterdir():
-        if p.is_file() and p.name.endswith(".enc.tmp"):
-            p.unlink(missing_ok=True)
-        elif p.is_file() and (
-            p.name.endswith(".shred")
-            or (p.name.endswith(".tmp") and _is_target(p.name[: -len(".tmp")]))
-        ):
-            _shred(p)
+    _release_own_logs(d)
+    remaining = _recover(d)
+    groups: dict[str, list[str]] = {}
+    encs: set[str] = set()
+    for e in scan(d):
+        if e.kind == "plain":
+            groups.setdefault(family(e.rel), []).append(e.rel)
+        elif e.kind == "enc":
+            encs.add(e.rel)
+    busy = open_inodes()
+    stamp = _stamp()
     count = 0
-    for p in sorted(d.iterdir()):
-        if not (p.is_file() and _is_target(p.name)):
-            continue
-        enc = d / (p.name + ".enc")
-        if enc.exists():
-            stamp = time.strftime("%Y%m%dT%H%M%S")
-            suffix = next(x for x in SUFFIXES if p.name.endswith(x))
-            stem = p.name[: -len(suffix)]
-            i = 0
-            while True:
-                alt = f"{stem}.konflikt-{stamp}{'' if i == 0 else f'-{i}'}{suffix}"
-                if not (d / alt).exists() and not (d / (alt + ".enc")).exists():
-                    break
-                i += 1
-            alt_path = d / alt
-            p.replace(alt_path)
-            p = alt_path
-            enc = d / (alt + ".enc")
-        _encrypt_file(p, enc, vault_pub)
-        shred = p.with_name(p.name + ".shred")
-        p.replace(shred)
-        _shred(shred)
-        count += 1
+    for name, rels in sorted(groups.items()):
+        clash = any(r in encs for r in rels)
+        group = [(r, konflikt_name(r, stamp) if clash else r) for r in rels]
+        try:
+            _lock_group(d, group, vault_pub, busy)
+            count += len(rels)
+        except (OSError, MemoryError, OverflowError) as exc:
+            remaining[name] = getattr(exc, "strerror", None) or str(exc) or repr(exc)
+    for e in _plaintext(d):  # Gegenprobe: nur der Blick auf die Platte zählt
+        if e.rel not in remaining and family(e.rel) not in remaining:
+            remaining[e.rel] = "während des Sperrens neu angelegt oder nicht lesbar"
+    if remaining:
+        raise LockIncomplete(count, remaining)
     return count
+
+
+def lock(
+    *, data_dir: Path | None = None, before: Callable[[], None] | None = None
+) -> int:
+    """Verschlüsselt alle Tresor-Dateien; braucht keine Passphrase.
+
+    ``before`` läuft unter der Prozess-Sperre und kann per Ausnahme abbrechen
+    (z. B. „Server läuft“). Bleibt Klartext übrig: ``LockIncomplete``.
+    """
+    d = _dir(data_dir)
+    _read_key(d)
+    with vault_lock(d):
+        if before is not None:
+            before()
+        return _lock_all(d)
+
+
+def _plaintext(d: Path) -> Iterator[Entry]:
+    return (e for e in scan(d) if e.kind in ("plain", "work", "rest", "error"))
+
+
+def plaintext_left(data_dir: Path | None = None) -> list[str]:
+    """Namen aller Tresor-Dateien, die gerade (auch) im Klartext daliegen."""
+    return sorted({e.rel for e in _plaintext(_dir(data_dir))})
+
+
+def linked_targets(data_dir: Path | None = None) -> list[str]:
+    """Verknüpfungen mit Tresor-Namen: Ihr Ziel wird NICHT verschlüsselt."""
+    return [e.rel for e in scan(_dir(data_dir)) if e.kind == "link"]
 
 
 def is_initialised(data_dir: Path | None = None) -> bool:
@@ -627,8 +788,13 @@ def is_initialised(data_dir: Path | None = None) -> bool:
 
 
 def is_locked(data_dir: Path | None = None) -> bool:
-    d = _dir(data_dir)
-    return d.is_dir() and any(_is_enc(p.name) for p in d.iterdir() if p.is_file())
+    """Startsperre: gibt es verschlüsselte oder halb bearbeitete Dateien?"""
+    return any(e.kind in ("enc", "work") for e in scan(_dir(data_dir)))
+
+
+def is_fully_locked(data_dir: Path | None = None) -> bool:
+    """GESPERRT: verschlüsselte Dateien und kein Klartext mehr daneben."""
+    return is_locked(data_dir) and not plaintext_left(data_dir)
 
 
 def _decrypt(raw: bytes, name: str, priv: X25519PrivateKey, vault_pub: bytes) -> bytes:
@@ -661,6 +827,11 @@ def host_state(
         return "ungebunden"
     fp = hostbind.host_fingerprint() if fingerprint is None else fingerprint
     return "gebunden" if stored == fp else "anderer Host"
+
+
+def bound_totp(data_dir: Path | None = None) -> str:
+    """Kennung der 2FA-Einrichtung, an die der Tresor gebunden ist ('' = keine)."""
+    return str(_read_key(_dir(data_dir)).get("totp_sha256") or "")
 
 
 def needs_host_code(
@@ -715,13 +886,19 @@ def unlock(
     code: str | None = None,
     fingerprint: str | None = None,
 ) -> int:
-    """Entschlüsselt alle ``*.enc``; prüft vorher alles, bevor Dateien entstehen.
+    """Entschlüsselt alle ``*.enc``; prüft alles, bevor eine Datei ersetzt wird.
 
     Reihenfolge: Passphrase (ohne Dateiänderung) → Host/2FA → Entschlüsseln.
     ``fingerprint`` ist nur für Tests gedacht.
     """
     pw = _check_pass(passphrase)
     d = _dir(data_dir)
+    _read_key(d)
+    with vault_lock(d):
+        return _unlock_all(d, pw, code, fingerprint)
+
+
+def _unlock_all(d: Path, pw: bytes, code: str | None, fingerprint: str | None) -> int:
     key = _read_key(d)
     vault_pub = base64.b64decode(key["public"])
     priv = _verify_passphrase(d, key, pw)
@@ -729,41 +906,39 @@ def unlock(
     stored = key.get("host_fp") if isinstance(key.get("host_fp"), str) else ""
     moved = bool(stored) and stored != fp
     if moved:
-        bound_totp = key.get("totp_sha256")
-        if isinstance(bound_totp, str) and bound_totp:
-            if _operator_secret_hash() != bound_totp:
+        bound = key.get("totp_sha256")
+        if isinstance(bound, str) and bound:
+            if _operator_secret_hash() != bound:
                 raise DatalockError(TOTP_MISMATCH_MSG)
         _verify_operator_code(code)
-    encs = sorted(p for p in d.iterdir() if p.is_file() and _is_enc(p.name))
-    # Vorprüfung: alles entschlüsseln, Konflikte erkennen, noch nichts schreiben.
-    plain: list[tuple[Path, Path, bytes]] = []
-    for e in encs:
-        name = e.name[: -len(".enc")]
-        data = _decrypt(e.read_bytes(), name, priv, vault_pub)
-        target = d / name
-        if target.exists() and target.read_bytes() != data:
+    try:
+        left = _recover(d)
+    except LockIncomplete as exc:
+        left = exc.remaining
+    if left:
+        raise DatalockError(
+            f"Reste eines früheren Laufs sind noch belegt: {', '.join(sorted(left))}. "
+            "Bitte das Programm beenden, das sie benutzt, und erneut entsperren."
+        )
+    names = _decrypt_all(d, priv, vault_pub)
+    if names:
+        try:
+            _finish_unlock(d, names)
+        except OSError as exc:
             raise DatalockError(
-                f"{name} existiert bereits mit anderem Inhalt. "
-                "Nichts wurde verändert; bitte manuell klären."
-            )
-        plain.append((e, target, data))
-    for stale in list(d.iterdir()):
-        if stale.is_file() and stale.name.endswith(".tmp") and _is_target(
-            stale.name[: -len(".tmp")]
-        ):
-            _shred(stale)
-    for e, target, data in plain:
-        if not target.exists():
-            _write_atomic(target, data)
-        e.unlink()
+                f"Entsperren unterbrochen ({exc}). Es ist nichts verloren; bitte "
+                "'jarvis datalock unlock' erneut ausführen."
+            ) from exc
     changed = stored != fp  # Umzug (nach 2FA) oder erste Bindung einer alten Datei
     if changed:
         key["host_fp"] = fp
-    if not key.get("totp_sha256"):
-        h = _operator_secret_hash()
-        if h:
-            key["totp_sha256"] = h
-            changed = True
+    # Auf demselben Rechner auch ein neu eingerichtetes 2FA übernehmen. Das
+    # schwächt nichts: Wer hier entsperren kann, hat die Daten bereits. Nach
+    # einem Umzug (moved) stimmt der Wert schon, sonst wären wir nicht hier.
+    h = _operator_secret_hash()
+    if h and key.get("totp_sha256") != h:
+        key["totp_sha256"] = h
+        changed = True
     if changed:
         key["version"] = max(int(key.get("version", 1)), 2)
         _write_atomic(d / KEY_FILE, json.dumps(key).encode("utf-8"))
@@ -774,14 +949,70 @@ def unlock(
                 hostbind.write_log(get_config_dir(), stored, fp)
             except OSError:  # pragma: no cover - Protokoll darf Entsperren nicht kippen
                 pass
-    return len(plain)
+    return len(names)
 
 
-def check_startup_gate(data_dir: Path | None = None) -> None:
-    """Verweigert den Serverstart, solange der Datentresor gesperrt ist."""
-    if is_locked(data_dir):
-        import sys
+def _decrypt_all(d: Path, priv: X25519PrivateKey, vault_pub: bytes) -> list[str]:
+    """Erster Teil von ``unlock``: alles prüfen, nur Zwischendateien schreiben."""
+    names: list[str] = []
+    try:
+        for e in [e for e in scan(d) if e.kind == "enc"]:
+            data = _decrypt(e.path.read_bytes(), e.rel, priv, vault_pub)
+            target = d / e.rel
+            names.append(e.rel)
+            if target.exists():
+                if target.read_bytes() != data:
+                    raise DatalockError(
+                        f"{e.rel} existiert bereits mit anderem Inhalt (ein Programm "
+                        "hat die Datei im gesperrten Zustand neu angelegt). Nichts "
+                        "wurde verändert, es ist nichts verloren.\n"
+                        "Ausweg: zuerst 'jarvis datalock lock', dann erneut "
+                        "'jarvis datalock unlock'. Beide Fassungen bleiben "
+                        "erhalten, die neu angelegte mit '.konflikt-' im Namen."
+                    )
+                continue
+            _write_sync(_side(d, e.rel, UNLOCK_TMP), data)
+        if names:
+            _write_atomic(
+                d / UNLOCK_JOURNAL, json.dumps({"names": names}).encode("utf-8")
+            )
+    except BaseException as exc:
+        if not (d / UNLOCK_JOURNAL).exists():
+            for rel in names:
+                with contextlib.suppress(OSError):
+                    if _side(d, rel, UNLOCK_TMP).exists():
+                        _shred(_side(d, rel, UNLOCK_TMP))
+        if isinstance(exc, (OSError, MemoryError)):
+            raise DatalockError(
+                f"Entsperren abgebrochen, nichts wurde verändert: {exc}"
+            ) from exc
+        raise
+    return names
 
+
+def konflikt_copies(data_dir: Path | None = None) -> list[str]:
+    """Konfliktkopien, die nach einem ``unlock`` von Hand zu prüfen sind."""
+    found = (e.rel for e in scan(_dir(data_dir)) if e.kind == "plain")
+    return [r for r in found if ".konflikt-" in r]
+
+
+GATE_MSG = (
+    "Der Datentresor ist gesperrt. Dieser Befehl braucht die entsperrten Daten.\n"
+    "Bitte zuerst entsperren:  jarvis datalock unlock"
+)
+
+
+def check_startup_gate(data_dir: Path | None = None, *, unclean: bool = False) -> None:
+    """Verweigert den Serverstart bei gesperrtem Tresor; sperrt bei Verdacht.
+
+    Liegt der Klartext offen, obwohl der letzte Server nicht sauber endete
+    (``unclean``) oder die Box auf anderer Hardware läuft, wird erst gesperrt
+    und dann ebenfalls verweigert. Setzt die gehaltene ``vault_lock`` voraus.
+    """
+    import sys
+
+    d = _dir(data_dir)
+    if is_locked(d):
         print(
             "Der Datentresor ist gesperrt. Die Box startet nicht, solange die "
             "Datenbanken verschlüsselt sind.\n"
@@ -789,3 +1020,28 @@ def check_startup_gate(data_dir: Path | None = None) -> None:
             file=sys.stderr,
         )
         raise SystemExit(1)
+    if not is_initialised(d):
+        return
+    reason = "Die Prüfung des Datentresors ist fehlgeschlagen."
+    try:
+        if unclean:
+            reason = (
+                "Der Server wurde zuletzt nicht sauber beendet (Stromausfall, "
+                "Absturz oder erzwungenes Ende)."
+            )
+        elif host_state(d) == "anderer Host":
+            reason = "Diese Box läuft auf anderer Hardware als zuvor."
+        else:
+            return
+        _lock_all(d)
+        if not is_locked(d):
+            return  # noch keine Daten vorhanden, nichts zu schützen
+        rest = "Die Daten wurden vorsorglich gesperrt."
+    except DatalockError as exc:
+        rest = str(exc)
+    print(
+        f"{reason} {rest}\nDer Server startet nicht. "
+        "Bitte zuerst entsperren:  jarvis datalock unlock",
+        file=sys.stderr,
+    )
+    raise SystemExit(1)

@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import os
+import signal
 import sys
 
 import click
@@ -231,23 +233,67 @@ def serve(
         )
         sys.exit(1)
 
-    # Datentresor gesperrt: nichts starten, bevor eine Datenbank geöffnet wird.
-    from openjarvis.security.datalock import check_startup_gate
+    config = load_config()
+    bind_host = host or config.server.host
+    bind_port = port if port is not None else config.server.port
 
-    check_startup_gate()
+    # Marke und Tresorprüfung, bevor eine Datenbank geöffnet wird.
+    from openjarvis.security.idle_lock import finish_server, prepare_start
 
+    lock_on_exit = _lock_on_exit(config)
+    prepare_start(bind_host, bind_port)
+    try:
+        with _clean_exit_on_terminate():
+            _run(console, bind_host, bind_port, engine_key, model_name, agent_name)
+    finally:
+        finish_server(lock_on_exit)
+
+
+def _lock_on_exit(config: object) -> bool:
+    return getattr(getattr(config, "security", None), "lock_on_exit", False) is True
+
+
+@contextlib.contextmanager
+def _clean_exit_on_terminate():
+    """SIGTERM (``systemctl stop``) endet mit Code 0 statt ohne Aufräumen.
+
+    uvicorn löst das Signal nach dem Herunterfahren erneut aus; ohne eigene
+    Behandlung bräche der Prozess ab, bevor gesperrt werden kann.
+    """
+
+    def _leave(_signum, _frame):  # noqa: ANN001, ANN202
+        raise SystemExit(0)
+
+    old = {}
+    for name in ("SIGTERM", "SIGBREAK"):
+        if hasattr(signal, name):
+            with contextlib.suppress(ValueError):  # nicht im Hauptthread
+                sig = getattr(signal, name)
+                old[sig] = signal.signal(sig, _leave)
+    try:
+        yield
+    finally:
+        for sig, handler in old.items():
+            signal.signal(sig, handler)
+
+
+def _run(
+    console: Console,
+    bind_host: str,
+    bind_port: int,
+    engine_key: str | None,
+    model_name: str | None,
+    agent_name: str | None,
+) -> None:
+    """Der eigentliche Server; läuft zwischen Marke und Aufräumen."""
     # Plattenverschlüsselung (Ebene 1): warnen, bei Schalter abbrechen.
     from openjarvis.security.disk_check import disk_encrypted, enforce
 
+    _sec = getattr(load_config(), "security", None)
     _disk_warning = enforce(
         disk_encrypted(),
-        bool(
-            getattr(
-                getattr(load_config(), "security", None),
-                "require_disk_encryption",
-                False,
-            )
-        ),
+        getattr(_sec, "require_disk_encryption", False) is True,
+        allow_unknown=getattr(_sec, "allow_unknown_disk_encryption", False) is True,
     )
     if _disk_warning:
         console.print(f"[yellow]{_disk_warning}[/yellow]")
@@ -268,10 +314,6 @@ def serve(
     inject_credentials()
 
     config = load_config()
-
-    # Resolve host/port from CLI args or config
-    bind_host = host or config.server.host
-    bind_port = port if port is not None else config.server.port
 
     # Set up engine
     register_builtin_models()
@@ -869,11 +911,8 @@ def serve(
             "authenticated requests to your instance."
         )
 
-    from openjarvis.security.idle_lock import clear_server_marker, register_server
-    from openjarvis.server.daemon import run_server
+    from openjarvis.server.daemon import LOCK_GRACE_SECONDS, run_server
 
-    register_server(bind_host, bind_port)
-    try:
-        run_server(app, host=bind_host, port=bind_port, log_level="info")
-    finally:
-        clear_server_marker()
+    # Wird danach gesperrt, darf eine offene Verbindung das Ende nicht aufhalten.
+    extra = {"grace": LOCK_GRACE_SECONDS} if _lock_on_exit(config) else {}
+    run_server(app, host=bind_host, port=bind_port, log_level="info", **extra)

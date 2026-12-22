@@ -523,7 +523,7 @@ def test_parallel_wrong_attempts_not_undercounted(box: Path) -> None:
     [t.join() for t in ts]
     assert errors == []
     assert dl.failure_count(box) == 10
-    assert not list(box.glob("*.lock"))
+    assert not (box / "datalock-state.lock").exists()
 
 
 def test_stale_lock_is_broken(box: Path) -> None:

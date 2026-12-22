@@ -477,18 +477,35 @@ def create_app(
                 except Exception:
                     pass
 
-    # Auto-Sperre: Leerlauf -> sauber herunterfahren, danach Tresor sperren.
+    # Auto-Sperre: Leerlauf -> sauber herunterfahren; ``serve`` sperrt danach.
     _idle_minutes = getattr(getattr(config, "security", None), "idle_lock_minutes", 0)
     if isinstance(_idle_minutes, (int, float)) and _idle_minutes > 0:
-        from openjarvis.security.idle_lock import IdleLock, watch
+        from openjarvis.security.idle_lock import (
+            IdleLock,
+            count_background_work,
+            watch,
+        )
 
         app.state.idle_lock = IdleLock(_idle_minutes * 60)
+        # ``run_server`` ersetzt das durch ein Ende mit Exit-Code 0.
         app.state.idle_shutdown = lambda: signal.raise_signal(signal.SIGINT)
+        if bus is not None:
+            count_background_work(app.state.idle_lock, bus)
+
+        def _background_busy() -> bool:
+            """Läuft gerade ein Agent (auch ohne neue Ereignisse)?"""
+            return agent_manager is not None and any(
+                a.get("status") == "running" for a in agent_manager.list_agents()
+            )
 
         @app.on_event("startup")
         async def _start_idle_watch() -> None:
             app.state.idle_task = asyncio.create_task(
-                watch(app.state.idle_lock, lambda: app.state.idle_shutdown())
+                watch(
+                    app.state.idle_lock,
+                    lambda: app.state.idle_shutdown(),
+                    busy=_background_busy,
+                )
             )
 
     app.include_router(router)

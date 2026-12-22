@@ -64,6 +64,13 @@ def setup_logging(
     console_handler.setFormatter(fmt)
     logger.addHandler(console_handler)
 
+    # Bei gesperrtem Datentresor kein cli.log: es läge im Klartext daneben und
+    # stünde dem Entsperren im Weg.
+    if verbose and log_file is None:
+        from openjarvis.security.datalock import is_locked
+
+        verbose = not is_locked()
+
     # File handler (verbose or explicit path)
     if verbose or log_file is not None:
         if log_file is None:

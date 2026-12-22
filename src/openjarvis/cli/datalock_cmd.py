@@ -49,22 +49,39 @@ def init(neu_anlegen: bool) -> None:
 
 @datalock.command()
 def lock() -> None:
-    """Sperrt alle Datenbanken (keine Passphrase nötig)."""
+    """Sperrt alle Daten (keine Passphrase nötig); der Server muss beendet sein."""
+    from openjarvis.security.idle_lock import assert_no_server, clear_stale_marker
+
     try:
-        n = dl.lock()
+        n = dl.lock(before=assert_no_server)
     except dl.DatalockError as exc:
         raise click.ClickException(str(exc)) from exc
-    click.echo(f"{n} Datei(en) verschlüsselt. Server vorher beenden!")
+    clear_stale_marker()
+    click.echo(f"{n} Datei(en) verschlüsselt.")
+    _warn_links()
+
+
+def _warn_links() -> None:
+    links = dl.linked_targets()
+    if links:
+        click.echo(
+            "WARNUNG: Verknüpfungen werden nicht verfolgt, ihr Ziel bleibt "
+            f"unverschlüsselt: {', '.join(links)}",
+            err=True,
+        )
 
 
 @datalock.command()
 def unlock() -> None:
-    """Entsperrt alle Datenbanken (Passphrase, auf neuer Hardware auch 2FA)."""
+    """Entsperrt alle Daten (Passphrase, auf neuer Hardware auch 2FA)."""
+    from openjarvis.security.idle_lock import clear_stale_marker
+
     passphrase = click.prompt("Passphrase", hide_input=True)
     code = None
     try:
         needs = dl.needs_host_code()
         first_bind = dl.host_state() == "ungebunden"
+        old_2fa = dl.bound_totp()
     except dl.DatalockError as exc:
         raise click.ClickException(str(exc)) from exc
     if needs:
@@ -74,7 +91,19 @@ def unlock() -> None:
         n = dl.unlock(passphrase, code=code)
     except dl.DatalockError as exc:
         raise click.ClickException(str(exc)) from exc
+    clear_stale_marker()
     click.echo(f"{n} Datei(en) entschlüsselt.")
+    if old_2fa and old_2fa != dl.bound_totp():
+        click.echo(
+            "Der Tresor ist jetzt an die neu eingerichtete 2FA gebunden. Bitte "
+            "datalock-key.json erneut sichern."
+        )
+    copies = dl.konflikt_copies()
+    if copies:
+        click.echo(
+            "Hinweis: Es gibt Konfliktkopien (im gesperrten Zustand neu angelegt). "
+            f"Bitte prüfen und ggf. löschen: {', '.join(copies)}"
+        )
     if needs:
         click.echo("Der Tresor ist jetzt an diese Hardware gebunden.")
     elif first_bind:
@@ -125,7 +154,25 @@ def status() -> None:
     if dl.is_erased():
         click.echo("SCHLÜSSEL VERNICHTET: Die Daten sind unwiederbringlich verloren.")
         return
-    click.echo("GESPERRT" if dl.is_locked() else "ENTSPERRT")
+    from openjarvis.security.idle_lock import last_autolock_failure, unclean_end
+
+    left = dl.plaintext_left()
+    if dl.is_locked():
+        click.echo("TEILWEISE GESPERRT" if left else "GESPERRT")
+        if left:
+            more = f" und {len(left) - 8} weitere" if len(left) > 8 else ""
+            click.echo(
+                f"Noch im Klartext: {', '.join(left[:8])}{more}. "
+                "Vervollständigen: 'jarvis datalock lock'"
+            )
+    else:
+        click.echo("ENTSPERRT")
+        if left and dl.is_initialised() and unclean_end():
+            click.echo(
+                "Der Server wurde nicht sauber beendet; die Daten liegen im "
+                "Klartext. Jetzt sperren: 'jarvis datalock lock'"
+            )
+    _warn_links()
     n = dl.crypto_erase_after()
     click.echo(
         f"Crypto-Erase: nach {n} Fehlversuchen (Fehlversuche: {dl.failure_count()})"
@@ -145,8 +192,6 @@ def status() -> None:
     from openjarvis.security.disk_check import disk_encrypted, status_text
 
     click.echo(f"Plattenverschlüsselung: {status_text(disk_encrypted())}")
-    from openjarvis.security.idle_lock import last_autolock_failure
-
     fehler = last_autolock_failure()
     if fehler:
         click.echo(f"Letzte Auto-Sperre fehlgeschlagen: {fehler}", err=True)

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import contextlib
+
 import pytest
 from starlette.applications import Starlette
 from starlette.responses import PlainTextResponse
@@ -88,39 +90,40 @@ def test_security_config_default_and_toml(home):
     assert load_config(p).security.idle_lock_minutes == 5
 
 
-def test_lock_if_initialised_only(home, monkeypatch):
-    from openjarvis.security import idle_lock as il
-
-    calls = []
-    monkeypatch.setattr(il, "_spawn_lock_after_exit", lambda: calls.append(1))
-    assert il.schedule_lock_on_exit() is False  # kein Tresor
-    (home / "a.db").write_bytes(b"x")
-    dl.init("passphrase eins", data_dir=home)
-    assert il.schedule_lock_on_exit() is True
-    assert calls == [1]
-
-
-def test_watch_schedules_lock_and_shuts_down(home, monkeypatch):
+def _run_watch(il, idle, stop, **kw):
     import asyncio
 
-    from openjarvis.security import idle_lock as il
-
-    (home / "a.db").write_bytes(b"x")
-    dl.init("passphrase eins", data_dir=home)
-    spawned, stopped = [], []
-    monkeypatch.setattr(il, "_spawn_lock_after_exit", lambda: spawned.append(1))
-    idle = IdleLock(1, clock=lambda: 100.0)
-    idle._last = 0.0
     async def run():
-        try:
-            await asyncio.wait_for(
-                il.watch(idle, lambda: stopped.append(1), interval=0.01), 0.05
-            )
-        except asyncio.TimeoutError:
-            pass
+        with contextlib.suppress(asyncio.TimeoutError):
+            await asyncio.wait_for(il.watch(idle, stop, interval=0.01, **kw), 0.1)
 
     asyncio.run(run())
-    assert spawned[:1] == [1] and stopped[:1] == [1]
+
+
+def _expired_idle():
+    idle = IdleLock(1, clock=lambda: 100.0)
+    idle._last = 0.0
+    return idle
+
+
+def test_watch_does_nothing_without_vault(home):
+    from openjarvis.security import idle_lock as il
+
+    stopped = []
+    _run_watch(il, _expired_idle(), lambda: stopped.append(1))
+    assert stopped == []
+
+
+def test_watch_shuts_down_with_vault_but_not_while_busy(home, monkeypatch):
+    from openjarvis.security import idle_lock as il
+
+    monkeypatch.setattr(il, "_idle_expired", False)
+    _vault(home)
+    stopped = []
+    _run_watch(il, _expired_idle(), lambda: stopped.append(1), busy=lambda: True)
+    assert stopped == [] and il._idle_expired is False
+    _run_watch(il, _expired_idle(), lambda: stopped.append(1))
+    assert stopped == [1] and il._idle_expired is True
 
 
 def test_wait_and_lock_locks_after_process_gone(home, monkeypatch):
@@ -237,7 +240,7 @@ def test_watch_rearms_after_shutdown_did_not_happen(home, monkeypatch):
     from openjarvis.security import idle_lock as il
 
     _vault(home)
-    monkeypatch.setattr(il, "_spawn_lock_after_exit", lambda: None)
+    monkeypatch.setattr(il, "_idle_expired", False)
     t = [0.0]
 
     def clock():
@@ -351,20 +354,6 @@ def test_unrelated_listener_on_configured_port_does_not_abort_lock(home, monkeyp
         monkeypatch.setattr("openjarvis.cli.daemon_cmd._read_pid", lambda: None)
         monkeypatch.setattr(il, "_process_alive", lambda pid, started: False)
         assert il._wait_and_lock(123) is True
-        assert dl.is_locked(home)
-    finally:
-        srv.close()
-
-
-def test_unrelated_listener_on_old_server_port_does_not_abort_lock(home, monkeypatch):
-    from openjarvis.security import idle_lock as il
-
-    _vault(home)
-    srv, port = _listener()
-    try:
-        monkeypatch.setattr("openjarvis.cli.daemon_cmd._read_pid", lambda: None)
-        monkeypatch.setattr(il, "_process_alive", lambda pid, started: False)
-        assert il._wait_and_lock(123, host="127.0.0.1", port=port) is True
         assert dl.is_locked(home)
     finally:
         srv.close()

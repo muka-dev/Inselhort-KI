@@ -251,3 +251,15 @@ def test_cli_wrong_code_leaves_enc_files_intact(box2, home, secret, monkeypatch)
     assert res.exit_code != 0
     assert _snap(box2) == before
     assert (box2 / "a.db.enc").exists() and not (box2 / "a.db").exists()
+
+
+def test_stale_totp_binding_is_refreshed_on_same_host(box, secret, home):
+    """2FA neu eingerichtet: ein Entsperren auf derselben Hardware übernimmt es."""
+    key = json.loads((box / dl.KEY_FILE).read_text())
+    key["totp_sha256"] = "0" * 64
+    (box / dl.KEY_FILE).write_text(json.dumps(key))
+    with pytest.raises(dl.DatalockError):  # Umzug: alte Bindung zählt weiter
+        dl.unlock(PASS, data_dir=box, code=_code(secret), fingerprint=FP_B)
+    assert dl.bound_totp(box) == "0" * 64
+    dl.unlock(PASS, data_dir=box, fingerprint=FP_A)
+    assert dl.bound_totp(box) == dl._operator_secret_hash()
