@@ -648,13 +648,127 @@ def test_threshold_read_under_lock(box: Path, monkeypatch) -> None:
     dl.lock(data_dir=box)
     _arm(box, 3)
     seen: list[bool] = []
-    real = dl.crypto_erase_after
+    real = dl._read_state_strict
 
-    def spy(d=None):
+    def spy(d):
         seen.append((Path(d) / "datalock-state.lock").exists())
         return real(d)
 
-    monkeypatch.setattr(dl, "crypto_erase_after", spy)
+    monkeypatch.setattr(dl, "_read_state_strict", spy)
     with pytest.raises(dl.DatalockError):
         dl.unlock("falsch", data_dir=box)
     assert seen and all(seen)
+
+
+# --- Fix-Runde 3 ---------------------------------------------------------
+
+
+def _fake_clock(monkeypatch):
+    import types
+
+    t = [1000.0]
+
+    def sleep(x):
+        t[0] += x
+
+    monkeypatch.setattr(
+        dl,
+        "time",
+        types.SimpleNamespace(
+            monotonic=lambda: t[0], time=lambda: t[0], sleep=sleep,
+            strftime=__import__("time").strftime,
+        ),
+    )
+    return t
+
+
+def test_unwritable_dir_fails_fast(box: Path, monkeypatch) -> None:
+    t = _fake_clock(monkeypatch)
+
+    def deny(path, flags, *a, **k):
+        raise PermissionError(13, "Zugriff verweigert")
+
+    monkeypatch.setattr(os, "open", deny)
+    with pytest.raises(dl.DatalockError, match="nicht beschreibbar"):
+        with dl._state_lock(box):
+            pass
+    assert t[0] - 1000.0 < 5
+
+
+def test_other_oserror_raises_immediately(box: Path, monkeypatch) -> None:
+    import errno
+
+    t = _fake_clock(monkeypatch)
+
+    def full(path, flags, *a, **k):
+        raise OSError(errno.ENOSPC, "Kein Speicherplatz mehr")
+
+    monkeypatch.setattr(os, "open", full)
+    with pytest.raises(dl.DatalockError, match="Sperrdatei .*Speicherplatz"):
+        with dl._state_lock(box):
+            pass
+    assert t[0] == 1000.0
+
+
+def test_real_contention_still_retries(box: Path) -> None:
+    import threading
+
+    order: list[str] = []
+    with dl._state_lock(box):
+        def other():
+            with dl._state_lock(box):
+                order.append("zweiter")
+
+        th = threading.Thread(target=other)
+        th.start()
+        th.join(0.3)
+        assert th.is_alive()  # wartet
+        order.append("erster")
+    th.join(5)
+    assert order == ["erster", "zweiter"]
+
+
+def test_transient_state_read_error_is_retried_and_counted(
+    box: Path, monkeypatch
+) -> None:
+    dl.lock(data_dir=box)
+    _arm(box, 5)
+    real = Path.read_text
+    n = {"i": 0}
+
+    def flaky(self, *a, **k):
+        if self.name == "datalock-state.json" and n["i"] < 2:
+            n["i"] += 1
+            raise PermissionError(13, "geteilt")
+        return real(self, *a, **k)
+
+    monkeypatch.setattr(Path, "read_text", flaky)
+    monkeypatch.setattr(dl.time, "sleep", lambda x: None)
+    with pytest.raises(dl.DatalockError, match="Falsche"):
+        dl.unlock("falsch", data_dir=box)
+    monkeypatch.undo()
+    assert dl.failure_count(box) == 1
+
+
+def test_persistent_state_read_error_does_not_verify_or_count(
+    box: Path, monkeypatch
+) -> None:
+    dl.lock(data_dir=box)
+    _arm(box, 5)
+    real = Path.read_text
+
+    def broken(self, *a, **k):
+        if self.name == "datalock-state.json":
+            raise PermissionError(13, "geteilt")
+        return real(self, *a, **k)
+
+    def no_verify(*a, **k):
+        raise AssertionError("darf nicht geprüft werden")
+
+    monkeypatch.setattr(Path, "read_text", broken)
+    monkeypatch.setattr(dl, "_unwrap", no_verify)
+    monkeypatch.setattr(dl.time, "sleep", lambda x: None)
+    with pytest.raises(dl.DatalockError, match="nicht lesbar"):
+        dl.unlock(PASS, data_dir=box)
+    monkeypatch.undo()
+    assert dl.failure_count(box) == 0

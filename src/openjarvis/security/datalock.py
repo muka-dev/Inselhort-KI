@@ -249,6 +249,41 @@ def _read_state(d: Path) -> dict:
     return data if isinstance(data, dict) else {}
 
 
+STATE_UNREADABLE_MSG = (
+    "Die Zustandsdatei (datalock-state.json) ist gerade nicht lesbar. "
+    "Es wurde nichts geprüft und nichts gezählt; bitte erneut versuchen."
+)
+
+
+def _read_state_strict(d: Path) -> dict:
+    """Wie ``_read_state``, aber ohne stilles Scheitern bei Lesefehlern.
+
+    Fehlt die Datei: {} (noch kein Zustand). Defektes JSON: {} (bewusst
+    akzeptiert, siehe Bericht). Anderer OSError (z. B. Virenscanner hält die
+    Datei): 5 Versuche à 50 ms, dann DatalockError, damit ein Lesefehler nie
+    als „Crypto-Erase aus“ gilt.
+    """
+    for attempt in range(5):
+        try:
+            data = json.loads(_state_path(d).read_text(encoding="utf-8"))
+            return data if isinstance(data, dict) else {}
+        except FileNotFoundError:
+            return {}
+        except ValueError:
+            return {}
+        except OSError:
+            if attempt < 4:
+                time.sleep(0.05)
+    if (d / KEY_FILE).exists():
+        raise DatalockError(STATE_UNREADABLE_MSG)
+    return {}
+
+
+def _pos_int(state: dict, name: str) -> int:
+    v = state.get(name, 0)
+    return v if isinstance(v, int) and not isinstance(v, bool) and v > 0 else 0
+
+
 def _write_state(d: Path, state: dict) -> None:
     _write_atomic(_state_path(d), json.dumps(state).encode("utf-8"))
 
@@ -328,10 +363,28 @@ def _state_lock(d: Path):
     path = d / "datalock-state.lock"
     token = f"{os.getpid()}:{secrets.token_hex(8)}"
     deadline = time.monotonic() + _LOCK_WAIT
+    perm_since: float | None = None
     while True:
         try:
             fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-        except OSError:  # FileExistsError, PermissionError (Windows), ...
+        except OSError as exc:
+            busy = isinstance(exc, (FileExistsError, PermissionError)) or (
+                getattr(exc, "winerror", None) in (5, 32)
+            )
+            if not busy:
+                raise DatalockError(
+                    f"Sperrdatei {path} konnte nicht angelegt werden: "
+                    f"{exc.strerror or exc}"
+                ) from exc
+            if isinstance(exc, PermissionError) and not path.exists():
+                perm_since = perm_since or time.monotonic()
+                if time.monotonic() - perm_since > 3.0:
+                    raise DatalockError(
+                        f"Das Datenverzeichnis {d} ist nicht beschreibbar "
+                        f"({exc.strerror or exc}). Bitte Rechte prüfen."
+                    ) from exc
+            else:
+                perm_since = None
             try:
                 if time.time() - path.stat().st_mtime > _LOCK_STALE:
                     seen = _read_lock(path)
@@ -414,10 +467,10 @@ def _verify_passphrase(d: Path, key: dict, pw: bytes) -> X25519PrivateKey:
         if is_erased(d):  # anderer Vorgang war schneller: Rest zu Ende bringen
             _erase_key(d, "")
             raise DatalockError(ERASED_MSG)
-        limit = crypto_erase_after(d)  # unter der Sperre gelesen
-        state = _read_state(d)
+        state = _read_state_strict(d)  # unter der Sperre, ohne stilles Scheitern
+        limit = _pos_int(state, "crypto_erase_after")
         if limit:
-            state["failures"] = failure_count(d) + 1
+            state["failures"] = _pos_int(state, "failures") + 1
             _write_state(d, state)
         try:
             priv = _unwrap(key, pw)
