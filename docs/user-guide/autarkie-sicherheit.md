@@ -81,6 +81,10 @@ einem Hinweis auf `jarvis datalock unlock` ab. Weiter nutzbar bleiben die Befehl
 Entsperren, Einstellen und Prüfen (`datalock`, `status`, `stop`, `egress`,
 `restricted-tools`, `auth-user`, `auth`, `config`, `doctor`, `scan`, `self-update`).
 
+Zum Entsperren braucht es noch einmal freien Platz in der Größe der Klartextdaten und
+Arbeitsspeicher für die größte einzelne Datei (jede Datei wird ganz im Speicher
+verarbeitet).
+
 Meldet `unlock`, dass eine Datei „mit anderem Inhalt“ existiert, hat ein Programm sie im
 gesperrten Zustand neu angelegt. Dann zuerst `jarvis datalock lock`, danach wieder
 `jarvis datalock unlock` ausführen: Beide Fassungen bleiben erhalten, die neu angelegte
@@ -104,8 +108,14 @@ bereits 30, `0` = aus; setzt einen eingerichteten Tresor voraus)
 fährt der Server herunter und sperrt die Daten. Danach muss jemand mit der Passphrase
 entsperren und den Server neu starten. Was zählt:
 
-- Als Nutzung zählen Anfragen an den Server, laufende Antworten, Nachrichten aus Kanälen,
-  geplante Aufgaben und laufende Agenten.
+- Als Nutzung zählen **angemeldete** Anfragen an den Server (gültiges Sitzungs-Cookie oder
+  gültiger API-Key auf geschützten Pfaden), eine erfolgreiche Anmeldung, ein
+  WebSocket-Chat, der nach der Anmeldung angenommen wurde, laufende Antworten, Nachrichten
+  aus Kanälen, geplante Aufgaben und laufende Agenten. Anfragen ohne Anmeldung (z. B. ein
+  Aufruf der Startseite durch einen Überwachungsdienst), falsche Anmeldungen und
+  abgewiesene WebSockets zählen nicht und halten die Box nicht wach. Ohne Login und
+  ohne API-Key (Standard nur auf dem eigenen Rechner) gibt es keine „angemeldete“
+  Anfrage; dort zählt jede Anfrage.
 - Nicht als Nutzung zählt, was die Oberfläche von selbst nachlädt: Lesende Abfragen ohne
   Maus- oder Tastatureingabe in der letzten Minute verlängern weder die Auto-Sperre noch
   die Anmeldung. Eine offene, unbenutzte Seite hält die Box also nicht wach.
@@ -146,10 +156,16 @@ Gespräche enthält:
 - **die 2FA-Geheimnisse** (`restricted-tools-2fa.json`, `totp-<name>.json`): Sie liegen im
   Klartext neben dem Tresor. Wer den ganzen Ordner kopiert, hat damit auch den zweiten
   Faktor für den Umzug; dann schützt nur noch die Passphrase.
-- Programmteile: `skills`, `operators`, `recipes`, `templates`, `agent_configs`, `runtime`
+- Programmteile: `skills`, `operators`, `recipes`, `templates`, `agent_configs`, `runtime`.
+  Datenbanken (`*.db`, `*.sqlite`, `*.sqlite3`) in diesen Ordnern sind dennoch
+  verschlüsselt; unverschlüsselt bleiben nur die übrigen Dateien. Nicht durchsucht werden
+  `.git`, `.scripts`, `.venv`, `__pycache__`, `cache`, `node_modules`, `skill-cache`, `src`
+  und `venv` (außer sie liegen in einem der oben genannten Tresor-Ordner).
 - alles **außerhalb** des Ordners: Ihre Originaldokumente, Datenbanken, die in
   `config.toml` an einen anderen Ort gelegt sind, Modelle, Sicherungen. Verknüpfungen aus
-  dem Ordner hinaus werden nicht verfolgt; `jarvis datalock status` warnt davor.
+  dem Ordner hinaus werden nicht verfolgt. `jarvis datalock status` warnt nur, wenn die
+  Verknüpfung den Namen eines Tresor-Ziels trägt (z. B. `connectors`); andere
+  Verknüpfungen werden ohne Hinweis übersprungen.
 
 ### Das Netz freigeben (selten)
 

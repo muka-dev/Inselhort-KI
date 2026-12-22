@@ -76,7 +76,15 @@ are opt-in, except that the idle lock is active as soon as a vault exists:
 - **Idle behaviour:** with an initialised vault, `jarvis serve` shuts down and
   locks after `[security] idle_lock_minutes` (default 30, `0` disables) without
   use. Without a vault nothing changes. Background polls of the UI do not count
-  as use and no longer extend the login session.
+  as use and no longer extend the login session. With login or an API key
+  configured, only authenticated requests count (a valid session cookie or key on
+  a protected path, a successful login, an accepted chat WebSocket); open paths
+  such as `/`, failed logins and rejected WebSockets do not. Without login and
+  key (loopback default) every request still counts.
+- Note for test installations: a vault locked with an earlier build of this
+  branch shows `TEILWEISE GESPERRT` in `jarvis datalock status` until one
+  `unlock` and `lock`. The feature has not been released, so released builds are
+  not affected.
 - `[security] lock_on_exit` also locks after Ctrl-C or `jarvis stop`. After an
   unclean end, or on different hardware, the next `serve` locks first and refuses
   to start until `jarvis datalock unlock`.
