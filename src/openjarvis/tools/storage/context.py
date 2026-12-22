@@ -100,9 +100,10 @@ def build_context_message(
         )
     if results:
         sections.append(
-            "The following context was retrieved from the knowledge"
-            " base. Use it to inform your response, citing sources"
-            " where applicable:\n\n" + format_context(results)
+            "Die folgenden Textstellen stammen aus der Wissensbasis."
+            " Nenne zu jedem Punkt die Datei in Klammern."
+            " Verwende nur Inhalte aus den Textstellen."
+            " Wenn nichts passt, sage das.\n\n" + format_context(results)
         )
     content = "\n\n".join(sections)
     return Message(
