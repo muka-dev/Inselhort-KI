@@ -24,8 +24,22 @@ MSG = (
 )
 
 
+T0 = 1_800_000_015.0  # mitten in einem 30-s-Schritt, eingefroren
+
+
 @pytest.fixture()
 def home(tmp_path, monkeypatch) -> Path:
+    import types
+
+    from openjarvis.security import totp as _totp
+
+    monkeypatch.setattr(
+        _totp,
+        "time",
+        types.SimpleNamespace(
+            time=lambda: T0, monotonic=time.monotonic, sleep=time.sleep
+        ),
+    )
     h = tmp_path / "home"
     h.mkdir()
     monkeypatch.setenv("OPENJARVIS_HOME", str(h))
@@ -35,18 +49,14 @@ def home(tmp_path, monkeypatch) -> Path:
 
 @pytest.fixture()
 def secret(home) -> str:
-    now = time.time() - 60
+    now = T0 - 60
     s, _ = rt.begin_setup()
     rt.confirm_setup(rt.totp_now(s, now), now=now)
     return s
 
 
-_n = [0]
-
-
 def _code(s: str) -> str:
-    _n[0] += 1
-    return rt.totp_now(s, time.time() - 30 + 30 * (_n[0] % 3))
+    return rt.totp_now(s, T0)
 
 
 @pytest.fixture()
@@ -167,7 +177,7 @@ def box2(tmp_path, home, secret, monkeypatch) -> Path:
 def test_recovery_code_unlocks_on_new_host_and_is_single_use(
     tmp_path, home, monkeypatch
 ):
-    now = time.time() - 60
+    now = T0 - 60
     s, _ = rt.begin_setup()
     codes = rt.confirm_setup(rt.totp_now(s, now), now=now)
     d = tmp_path / "d"
@@ -191,7 +201,7 @@ def test_wrong_recovery_code_stays_locked_and_unchanged(box2):
 
 
 def test_wrong_passphrase_consumes_no_recovery_code(tmp_path, home, monkeypatch):
-    now = time.time() - 60
+    now = T0 - 60
     s, _ = rt.begin_setup()
     codes = rt.confirm_setup(rt.totp_now(s, now), now=now)
     d = tmp_path / "d"

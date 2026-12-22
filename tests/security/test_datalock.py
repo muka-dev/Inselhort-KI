@@ -567,3 +567,94 @@ def test_interrupted_erase_is_finished_by_next_unlock(box: Path) -> None:
     with pytest.raises(dl.DatalockError, match="vernichtet"):
         dl.unlock(PASS, data_dir=box)
     assert not (box / "datalock-key.json").exists()
+
+
+# --- Fix-Runde 2 ---------------------------------------------------------
+
+
+def test_lock_treats_permission_error_as_busy(box: Path, monkeypatch) -> None:
+    real = os.open
+    calls = {"n": 0}
+
+    def flaky(path, flags, *a, **k):
+        if str(path).endswith("datalock-state.lock") and calls["n"] < 3:
+            calls["n"] += 1
+            raise PermissionError(13, "Zugriff verweigert")
+        return real(path, flags, *a, **k)
+
+    monkeypatch.setattr(os, "open", flaky)
+    dl.lock(data_dir=box)
+    _arm(box, 5)
+    with pytest.raises(dl.DatalockError, match="Falsche"):
+        dl.unlock("falsch", data_dir=box)
+    assert dl.failure_count(box) == 1
+    assert calls["n"] == 3
+
+
+def test_lock_release_only_removes_own_nonce(box: Path) -> None:
+    lk = box / "datalock-state.lock"
+    with dl._state_lock(box):
+        assert lk.exists()
+        lk.write_text("fremd:1234")  # jemand hat unsere Sperre gebrochen
+    assert lk.read_text() == "fremd:1234"  # fremde Sperre bleibt
+    lk.unlink()
+
+
+def test_stale_lock_with_changing_nonce_not_broken(box: Path, monkeypatch) -> None:
+    lk = box / "datalock-state.lock"
+    lk.write_text("a:1")
+    old = lk.stat().st_mtime - 120
+    os.utime(lk, (old, old))
+    import itertools
+
+    cnt = itertools.count()  # Inhalt wechselt bei jeder Lesung
+    monkeypatch.setattr(dl, "_read_lock", lambda p: f"n:{next(cnt)}")
+    monkeypatch.setattr(dl, "_LOCK_WAIT", 0.2)
+    with pytest.raises(dl.DatalockError, match="gesperrt"):
+        with dl._state_lock(box):
+            pass
+    assert lk.exists()
+
+
+def test_init_crash_after_key_write_does_not_erase_new_vault(box: Path) -> None:
+    _erase_now(box)
+    stale_log = (box / "datalock-erase.log").read_text(encoding="utf-8")
+    dl.init("neu", data_dir=box, force_new=True)
+    (box / "datalock-erase.log").write_text(stale_log, encoding="utf-8")  # Absturz-Rest
+    assert not dl.is_erased(box)
+    with pytest.raises(dl.DatalockError, match="Falsche"):
+        dl.unlock("falsch", data_dir=box)
+    assert (box / "datalock-key.json").exists()
+
+
+def test_init_crash_during_retire_writes_no_key_and_can_retry(
+    box: Path, monkeypatch
+) -> None:
+    _erase_now(box)
+
+    def boom(d):
+        raise OSError("Absturz")
+
+    monkeypatch.setattr(dl, "_retire_erase_state", boom)
+    with pytest.raises(OSError):
+        dl.init("neu", data_dir=box, force_new=True)
+    assert not (box / "datalock-key.json").exists()
+    monkeypatch.undo()
+    dl.init("neu", data_dir=box, force_new=True)
+    assert (box / "datalock-key.json").exists()
+
+
+def test_threshold_read_under_lock(box: Path, monkeypatch) -> None:
+    dl.lock(data_dir=box)
+    _arm(box, 3)
+    seen: list[bool] = []
+    real = dl.crypto_erase_after
+
+    def spy(d=None):
+        seen.append((Path(d) / "datalock-state.lock").exists())
+        return real(d)
+
+    monkeypatch.setattr(dl, "crypto_erase_after", spy)
+    with pytest.raises(dl.DatalockError):
+        dl.unlock("falsch", data_dir=box)
+    assert seen and all(seen)

@@ -217,18 +217,24 @@ def init(
         "wrapped": _b64(wrapped),
         "scrypt": _SCRYPT,
     }
+    # Erst Altlasten (Marke, Zähler) abräumen, DANN den Schlüssel schreiben:
+    # bricht init dazwischen ab, bleibt höchstens „nicht eingerichtet“ zurück.
+    _retire_erase_state(d)
     _write_atomic(key_path, json.dumps(state).encode("utf-8"))
-    if _state_path(d).exists():
-        with _state_lock(d):
+
+
+def _retire_erase_state(d: Path) -> None:
+    with _state_lock(d):
+        if _state_path(d).exists():
             st = _read_state(d)
             st["failures"] = 0
             st["crypto_erase_after"] = 0
             _write_state(d, st)
-    log = d / ERASE_LOG
-    if log.exists():
-        with open(d / (ERASE_LOG + ".alt"), "a", encoding="utf-8") as fh:
-            fh.write(log.read_text(encoding="utf-8"))
-        log.unlink(missing_ok=True)
+        log = d / ERASE_LOG
+        if log.exists():
+            with open(d / (ERASE_LOG + ".alt"), "a", encoding="utf-8") as fh:
+                fh.write(log.read_text(encoding="utf-8"))
+            log.unlink(missing_ok=True)
 
 
 def _state_path(d: Path) -> Path:
@@ -259,35 +265,80 @@ def failure_count(data_dir: Path | None = None) -> int:
     return v if isinstance(v, int) and not isinstance(v, bool) and v > 0 else 0
 
 
+def _key_id(d: Path) -> str:
+    """public_sha256 der Schlüsseldatei, '' wenn fehlt/unlesbar (z. B. Nullen)."""
+    try:
+        v = json.loads((d / KEY_FILE).read_text(encoding="utf-8")).get("public_sha256")
+        return v if isinstance(v, str) else ""
+    except (OSError, ValueError, AttributeError):
+        return ""
+
+
+def _marker_key_id(d: Path) -> str:
+    try:
+        lines = (d / ERASE_LOG).read_text(encoding="utf-8").splitlines()
+        return str(json.loads(lines[0]).get("key_sha256", "")) if lines else ""
+    except (OSError, ValueError, AttributeError):
+        return ""
+
+
+def _fresh_key_behind_marker(d: Path) -> bool:
+    """Neuer Schlüssel (andere Kennung als in der Marke) hinter alter Marke?"""
+    cur, old = _key_id(d), _marker_key_id(d)
+    return bool(cur) and bool(old) and cur != old
+
+
 def is_erased(data_dir: Path | None = None) -> bool:
-    """Wurde der Schlüssel per Crypto-Erase vernichtet (Marke vorhanden)?"""
-    return (_dir(data_dir) / ERASE_LOG).exists()
+    """Wurde der Schlüssel per Crypto-Erase vernichtet (Marke vorhanden)?
+
+    Eine veraltete Marke hinter einem NEUEN Schlüssel (Absturz in ``init``)
+    zählt nicht.
+    """
+    d = _dir(data_dir)
+    return (d / ERASE_LOG).exists() and not _fresh_key_behind_marker(d)
 
 
 ERASED_MSG = (
     "Der Tresor-Schlüssel wurde nach zu vielen Fehlversuchen vernichtet. "
     "Die verschlüsselten Daten sind unwiederbringlich verloren."
 )
-_LOCK_STALE = 10.0
+_LOCK_STALE = 30.0  # weit über der Haltezeit (scrypt ~0,1-0,3 s)
 _LOCK_WAIT = 60.0
+
+
+def _read_lock(path: Path) -> str | None:
+    try:
+        return path.read_text(encoding="utf-8")
+    except OSError:
+        return None
 
 
 @contextlib.contextmanager
 def _state_lock(d: Path):
-    """Prozessübergreifende Sperre (O_EXCL-Datei; veraltet nach 10 s)."""
+    """Prozessübergreifende Sperre (O_EXCL-Datei mit Nonce).
+
+    Unter Windows meldet ein Wettbewerber (Datei gerade gelöscht/geöffnet)
+    PermissionError statt FileExistsError: auch das heißt „belegt“. Veraltete
+    Sperren (> 30 s) werden nur gebrochen, wenn sie noch dieselbe Nonce tragen;
+    Freigabe löscht nur die eigene Nonce. Restrisiko: zwischen erneutem Lesen
+    und Löschen kann ein Dritter die Sperre übernehmen (Fenster Mikrosekunden,
+    nur nach 30 s Stillstand eines Halters).
+    """
     d.mkdir(parents=True, exist_ok=True)
     path = d / "datalock-state.lock"
+    token = f"{os.getpid()}:{secrets.token_hex(8)}"
     deadline = time.monotonic() + _LOCK_WAIT
     while True:
         try:
             fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-            os.close(fd)
-            break
-        except FileExistsError:
+        except OSError:  # FileExistsError, PermissionError (Windows), ...
             try:
                 if time.time() - path.stat().st_mtime > _LOCK_STALE:
-                    path.unlink(missing_ok=True)
-                    continue
+                    seen = _read_lock(path)
+                    if seen is not None and _read_lock(path) == seen:
+                        with contextlib.suppress(OSError):
+                            path.unlink()
+                        continue
             except OSError:
                 pass
             if time.monotonic() > deadline:
@@ -295,10 +346,18 @@ def _state_lock(d: Path):
                     "Der Tresor ist gerade durch einen anderen Vorgang gesperrt."
                 ) from None
             time.sleep(0.02)
+            continue
+        try:
+            os.write(fd, token.encode("ascii"))
+        finally:
+            os.close(fd)
+        break
     try:
         yield
     finally:
-        path.unlink(missing_ok=True)
+        if _read_lock(path) == token:
+            with contextlib.suppress(OSError):
+                path.unlink()
 
 
 def _unwrap(key: dict, pw: bytes) -> X25519PrivateKey:
@@ -313,9 +372,15 @@ def _unwrap(key: dict, pw: bytes) -> X25519PrivateKey:
 def _erase_key(d: Path, reason: str) -> None:
     """Vernichtet den Schlüssel (idempotent). Marke zuerst, dann Nullen, dann löschen."""
     log = d / ERASE_LOG
+    if log.exists() and _fresh_key_behind_marker(d):
+        return  # veraltete Marke: den neuen Schlüssel nie zerstören
     if not log.exists():
         line = json.dumps(
-            {"ts": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "reason": reason}
+            {
+                "ts": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+                "reason": reason,
+                "key_sha256": _key_id(d),
+            }
         )
         with open(log, "a", encoding="utf-8") as fh:
             fh.write(line + "\n")
@@ -345,19 +410,15 @@ def _erase_key(d: Path, reason: str) -> None:
 
 def _verify_passphrase(d: Path, key: dict, pw: bytes) -> X25519PrivateKey:
     """Prüft die Passphrase; zählt Fehlversuche (Zähler VOR der Prüfung)."""
-    if not crypto_erase_after(d):
-        try:
-            return _unwrap(key, pw)
-        except (InvalidTag, ValueError) as exc:
-            raise DatalockError("Falsche Passphrase.") from exc
     with _state_lock(d):
         if is_erased(d):  # anderer Vorgang war schneller: Rest zu Ende bringen
             _erase_key(d, "")
             raise DatalockError(ERASED_MSG)
-        limit = crypto_erase_after(d)
+        limit = crypto_erase_after(d)  # unter der Sperre gelesen
         state = _read_state(d)
-        state["failures"] = failure_count(d) + 1
-        _write_state(d, state)
+        if limit:
+            state["failures"] = failure_count(d) + 1
+            _write_state(d, state)
         try:
             priv = _unwrap(key, pw)
         except (InvalidTag, ValueError) as exc:
@@ -374,8 +435,9 @@ def _verify_passphrase(d: Path, key: dict, pw: bytes) -> X25519PrivateKey:
                     "der Schlüssel vernichtet."
                 )
             raise DatalockError(msg) from exc
-        state["failures"] = 0
-        _write_state(d, state)
+        if limit:
+            state["failures"] = 0
+            _write_state(d, state)
         return priv
 
 
