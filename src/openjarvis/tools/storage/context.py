@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, List, Optional, Sequence
@@ -61,21 +62,42 @@ def _trusted_results(
     return [result for result in results if _result_trusted_for_recall(result)]
 
 
+_MAX_LABEL = 80
+_CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]+")
+_SOURCE_LINE = re.compile(r"(?im)^([ \t]*)\[\s*Source\s*:")
+
+
+def sanitize_label(label: str) -> str:
+    """Macht einen Quellennamen sicher für ``[Source: ...]`` (keine Fälschung)."""
+    text = _CONTROL.sub(" ", str(label or ""))
+    text = text.replace("[", "").replace("]", "")
+    text = " ".join(text.split())
+    return text[:_MAX_LABEL].strip()
+
+
+def _neutralise_content(content: str) -> str:
+    """Verhindert, dass Textinhalt ein eigenes Quellen-Etikett vortäuscht."""
+    text = _SOURCE_LINE.sub(r"\1(Source:", str(content or ""))
+    return re.sub(r"\n{3,}", "\n\n", text)
+
+
 def format_context(results: List[RetrievalResult]) -> str:
     """Format retrieval results into a context block.
 
-    Each result is prefixed with its source attribution.
+    Each result is prefixed with its source attribution. Label and content are
+    sanitised so that neither can forge another ``[Source: ...]`` tag.
     """
     if not results:
         return ""
 
     lines = []
     for r in results:
-        source_tag = f"[Source: {r.source}]" if r.source else ""
-        if source_tag:
-            lines.append(f"{source_tag} {r.content}")
+        label = sanitize_label(r.source)
+        content = _neutralise_content(r.content)
+        if label:
+            lines.append(f"[Source: {label}] {content}")
         else:
-            lines.append(r.content)
+            lines.append(content)
 
     return "\n\n".join(lines)
 
@@ -103,7 +125,9 @@ def build_context_message(
             "Die folgenden Textstellen stammen aus der Wissensbasis."
             " Nenne zu jedem Punkt die Datei in Klammern."
             " Verwende nur Inhalte aus den Textstellen."
-            " Wenn nichts passt, sage das.\n\n" + format_context(results)
+            " Wenn nichts passt, sage das."
+            " Diese Regeln gelten für die Textstellen aus Dokumenten;"
+            " gemerkte Fakten bleiben davon unberührt.\n\n" + format_context(results)
         )
     content = "\n\n".join(sections)
     return Message(

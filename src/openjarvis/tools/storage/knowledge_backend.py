@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any, List, Optional
 
 from openjarvis.tools.storage._stubs import RetrievalResult
+from openjarvis.tools.storage.context import sanitize_label
 
 logger = logging.getLogger(__name__)
 
@@ -23,31 +24,42 @@ logger = logging.getLogger(__name__)
 MIN_RELATIVE_SCORE = 0.5
 
 
-def _filename(result: RetrievalResult) -> str:
-    """Dateiname des Treffers (aus doc_id, sonst Titel, sonst Quelle)."""
+def _doc_id(result: RetrievalResult) -> str:
     meta = result.metadata if isinstance(result.metadata, dict) else {}
-    doc_id = str(meta.get("doc_id") or "")
+    return str(meta.get("doc_id") or "")
+
+
+def _filename(result: RetrievalResult) -> str:
+    """Dateiname des Treffers (aus doc_id, sonst Titel, sonst Quelle), bereinigt."""
+    meta = result.metadata if isinstance(result.metadata, dict) else {}
+    doc_id = _doc_id(result)
     if doc_id:
-        name = doc_id.split(":", 1)[-1].replace("\\", "/").rsplit("/", 1)[-1]
+        name = sanitize_label(
+            doc_id.split(":", 1)[-1].replace("\\", "/").rsplit("/", 1)[-1]
+        )
         if name:
             return name
-    return str(meta.get("title") or result.source or "")
+    return sanitize_label(meta.get("title") or result.source or "")
 
 
 def _label_and_filter(results: List[RetrievalResult]) -> List[RetrievalResult]:
-    """Setzt den Dateinamen als ``source`` und entfernt schwache Dokumente."""
+    """Setzt den Dateinamen als ``source`` und entfernt schwache Dokumente.
+
+    Gewertet wird je Dokument (volle ``doc_id``), nicht je Dateiname.
+    """
     if not results:
         return []
     best: dict = {}
     for r in results:
-        name = _filename(r)
-        best[name] = max(best.get(name, r.score), r.score)
-    cutoff = max(best.values()) * MIN_RELATIVE_SCORE
+        key = _doc_id(r) or _filename(r)
+        best[key] = max(best.get(key, r.score), r.score)
+    top = max(best.values())
+    cutoff = top * MIN_RELATIVE_SCORE if top > 0 else None
     kept = []
     for r in results:
-        name = _filename(r)
-        if best[name] >= cutoff:
-            kept.append(replace(r, source=name or r.source))
+        key = _doc_id(r) or _filename(r)
+        if cutoff is None or best[key] >= cutoff:
+            kept.append(replace(r, source=_filename(r) or r.source))
     return kept
 
 
