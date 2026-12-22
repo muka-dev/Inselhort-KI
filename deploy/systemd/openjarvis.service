@@ -7,8 +7,14 @@ Type=simple
 User=openjarvis
 WorkingDirectory=/opt/openjarvis
 ExecStart=/opt/openjarvis/.venv/bin/jarvis serve --host 0.0.0.0 --port 8000
+# The idle lock and `systemctl stop` end the server with code 0, so it stays
+# down until the vault is unlocked and the unit is started again. After an
+# unclean end the restarted server locks the vault and refuses to start; the
+# retries then succeed as soon as `jarvis datalock unlock` has run.
 Restart=on-failure
 RestartSec=5
+# Encrypting a large vault on exit may take longer than the default 90 s.
+TimeoutStopSec=600
 Environment=HOME=/opt/openjarvis
 # Binding 0.0.0.0 requires authentication. This file MUST exist and contain:
 #   OPENJARVIS_API_KEY=<key>      (generate one: `jarvis auth generate-key`)

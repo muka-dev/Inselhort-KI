@@ -1,8 +1,25 @@
-# Autarkie-Box: Beispielkonfiguration mit Netzwächter (Ebene 4).
-# Kopieren nach ~/.openjarvis/config.toml (oder dort ergänzen).
+# Autarkie-Box: Beispielkonfiguration mit allen Schutzebenen.
+# In ~/.openjarvis/config.toml übernehmen, NACHDEM Betreiber-2FA, Datentresor und
+# Login-Benutzer eingerichtet sind (Reihenfolge: docs/deployment/box-einrichtung.md).
+# Vorhandene Abschnitte ergänzen, nicht doppelt anlegen.
 
 [security]
-# true = kein Ausgang ins Internet außer Loopback; Freigabe nur zeitlich
-# begrenzt mit 'jarvis egress allow' (Bestätigungssatz + 2FA-Code).
-# Standard ohne diese Zeile: false (bestehende Installationen bleiben unberührt).
+# Kein Ausgang ins Internet außer Loopback; Freigabe nur zeitlich begrenzt mit
+# 'jarvis egress allow' (Bestätigungssatz + 2FA-Code). Standard: false.
 block_egress = true
+
+# Der Server startet nur, wenn die Systemplatte nachweislich verschlüsselt ist.
+# Unter Windows braucht die Prüfung Administratorrechte. Läuft der Server ohne
+# sie, Verschlüsselung selbst prüfen und die zweite Zeile einschalten.
+require_disk_encryption = true
+# allow_unknown_disk_encryption = true
+
+# Nach 30 Minuten ohne Nutzung beendet sich der Server und sperrt den Tresor.
+idle_lock_minutes = 30
+# Auch nach jedem anderen Ende (Strg+C, 'jarvis stop') sperren. Danach ist vor
+# dem nächsten Start 'jarvis datalock unlock' nötig. Standard: false.
+lock_on_exit = true
+
+[security.login]
+# Anmeldung mit Passwort und 2FA. Vorher: 'jarvis auth-user create <name>'.
+enabled = true

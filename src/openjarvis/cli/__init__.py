@@ -34,6 +34,25 @@ def _should_skip_update_check(ctx: click.Context, argv: list[str]) -> bool:
     return ctx.invoked_subcommand == "scan" and "--data-boundaries" in argv
 
 
+# Diese Befehle arbeiten auch bei gesperrtem Datentresor: alles zum Entsperren,
+# Einstellen und Prüfen. ``serve`` prüft selbst (und sperrt ggf. zuerst). Jeder
+# andere Befehl könnte neben den verschlüsselten Dateien neue Datenbanken anlegen.
+_LOCKED_OK = frozenset(
+    {"auth", "auth-user", "config", "datalock", "doctor", "egress"}
+    | {"restricted-tools", "scan", "self-update", "serve", "status", "stop"}
+)
+
+
+def _refuse_while_locked(command: str | None, argv: list[str]) -> None:
+    """Gemeinsame Sperre für Befehle, die Benutzerdaten anfassen."""
+    if command in _LOCKED_OK or "--help" in argv:
+        return
+    from openjarvis.security.datalock import GATE_MSG, is_locked
+
+    if is_locked():
+        raise click.ClickException(GATE_MSG)
+
+
 @click.group(
     help="OpenJarvis — modular AI assistant backend",
     invoke_without_command=True,
@@ -61,6 +80,7 @@ def cli(ctx: click.Context, verbose: bool, quiet: bool, pick_model_bare: bool) -
     ctx.obj["quiet"] = quiet
     ctx.obj["pick_model_bare"] = pick_model_bare
     setup_logging(verbose=verbose, quiet=quiet)
+    _refuse_while_locked(ctx.invoked_subcommand, sys.argv[1:])
 
     # Check for updates on interactive commands. The banner is noise in
     # demo recordings of ``jarvis ask --research``, so skip it whenever
@@ -68,8 +88,6 @@ def cli(ctx: click.Context, verbose: bool, quiet: bool, pick_model_bare: bool) -
     # parsed the subcommand's args yet at this point). Also skip
     # ``jarvis scan --data-boundaries`` because it is intended to be a
     # local application-data diagnostic with no outbound calls.
-    import sys
-
     skip_update_check = _should_skip_update_check(ctx, sys.argv[1:])
     if not quiet and ctx.invoked_subcommand and not skip_update_check:
         import threading
