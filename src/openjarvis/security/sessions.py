@@ -85,9 +85,11 @@ class SessionStore:
                 s["last"] = now
             return dict(s)
 
-    def valid(self, token: object, *, now: float | None = None) -> bool:
-        """Gültig? Setzt dabei die Leerlauf-Uhr zurück."""
-        return self._lookup(token, self._now(now), True) is not None
+    def valid(
+        self, token: object, *, now: float | None = None, touch: bool = True
+    ) -> bool:
+        """Gültig? Setzt dabei die Leerlauf-Uhr zurück (außer ``touch=False``)."""
+        return self._lookup(token, self._now(now), touch) is not None
 
     def username_for(self, token: object, *, now: float | None = None) -> str | None:
         s = self._lookup(token, self._now(now), False)

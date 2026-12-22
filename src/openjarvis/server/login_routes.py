@@ -136,7 +136,8 @@ async def logout(request: Request):
 async def status(request: Request):
     sessions: SessionStore = request.app.state.login_sessions
     token = request.cookies.get(SESSION_COOKIE, "")
-    valid = bool(token) and sessions.valid(token, now=_clock(request))
+    # Nur Auskunft: verlängert die Sitzung nicht.
+    valid = bool(token) and sessions.valid(token, now=_clock(request), touch=False)
     return {
         "login_enabled": True,
         "authenticated": valid,

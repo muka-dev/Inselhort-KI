@@ -232,12 +232,27 @@ export async function handleUnauthorized(res: Response): Promise<void> {
   if (_loginEnabled && (await sessionExpired(res))) redirectToLogin();
 }
 
+const BACKGROUND_HEADER = 'X-OpenJarvis-Background';
+const BACKGROUND_AFTER_MS = 60_000;
+let _lastInput = Date.now();
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  for (const type of ['pointerdown', 'keydown', 'wheel', 'touchstart']) {
+    window.addEventListener(type, () => { _lastInput = Date.now(); }, { capture: true, passive: true });
+  }
+}
+
+/** Lesende Abfragen ohne Eingabe in der letzten Minute stammen von Pollern. Sie
+ *  dürfen weder die Sitzung noch die Auto-Sperre verlängern. */
+const isBackground = (method: string): boolean =>
+  SAFE_METHODS.has(method) && Date.now() - _lastInput > BACKGROUND_AFTER_MS;
+
 /** fetch mit Sitzungs-Cookie, CSRF-Header bei ändernden Methoden und 401-Behandlung.
  *  Für alle Aufrufe an das OpenJarvis-Backend (nicht für externe URLs). */
 export async function sessionFetch(url: string, init: RequestInit = {}): Promise<Response> {
   const method = (init.method ?? 'GET').toUpperCase();
   const headers = { ...((init.headers as Record<string, string> | undefined) ?? {}) };
   if (!SAFE_METHODS.has(method)) headers[CSRF_HEADER] = '1';
+  if (isBackground(method)) headers[BACKGROUND_HEADER] = '1';
   const res = await fetch(url, { ...init, headers, credentials: 'include' });
   await handleUnauthorized(res);
   return res;

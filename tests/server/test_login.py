@@ -469,3 +469,40 @@ def test_login_requires_json_content_type(app_client):
     )
     assert r.status_code == 415
     assert "set-cookie" not in r.headers
+
+
+def test_background_polls_do_not_extend_the_session(app_client):
+    client, store, box, clock = app_client
+    login(client, box, clock)
+    token = client.cookies.get("oj_session")
+    last = lambda: store._lookup(token, clock(), False)["last"]  # noqa: E731
+    start = last()
+    clock.t += 60
+    background = {"X-OpenJarvis-Background": "1"}
+    assert client.get("/v1/models", headers=background).status_code == 200
+    assert client.get("/auth/status").json()["authenticated"] is True
+    assert last() == start
+    client.get("/v1/models")
+    assert last() == start + 60
+
+
+def test_event_websocket_does_not_extend_the_session(app_client):
+    from types import SimpleNamespace
+
+    from openjarvis.server.auth_middleware import _session_cookie_valid
+
+    client, store, box, clock = app_client
+    login(client, box, clock)
+    token = client.cookies.get("oj_session")
+    start = store._lookup(token, clock(), False)["last"]
+    clock.t += 60
+
+    def ws(path):
+        headers = {"cookie": f"oj_session={token}"}
+        headers |= {"origin": "http://testserver", "host": "testserver"}
+        return SimpleNamespace(headers=headers, scope={"path": path})
+
+    assert _session_cookie_valid(ws("/v1/agents/events"), store)
+    assert store._lookup(token, clock(), False)["last"] == start
+    assert _session_cookie_valid(ws("/v1/chat/stream"), store)
+    assert store._lookup(token, clock(), False)["last"] == start + 60

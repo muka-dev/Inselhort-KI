@@ -12,6 +12,8 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
+from openjarvis.security.idle_lock import ACTIVE_WS_PATHS, is_background
+
 logger = logging.getLogger(__name__)
 
 _WS_AUTH_PROTOCOL = "openjarvis.auth.v1"
@@ -116,7 +118,10 @@ class AuthMiddleware(BaseHTTPMiddleware):
             if scheme.lower() == "bearer" and _api_keys_match(token, self._api_key):
                 return await call_next(request)
         cookie = request.cookies.get(SESSION_COOKIE, "")
-        if cookie and self._sessions.valid(cookie):
+        # Hintergrundabfragen verlängern die Sitzung nicht (siehe idle_lock).
+        if cookie and self._sessions.valid(
+            cookie, touch=not is_background(request.scope)
+        ):
             if not csrf_ok(request):
                 return JSONResponse(
                     {"detail": "CSRF-Prüfung fehlgeschlagen"}, status_code=403
@@ -236,7 +241,9 @@ def _session_cookie_valid(websocket, sessions) -> bool:  # noqa: ANN001
     token = _cookie_from_header(headers.get("cookie", ""))
     if not token or not _origin_matches_host(headers):
         return False
-    return sessions.valid(token)
+    # Nur der Chat zählt als Nutzung; das Ereignis-Abo verbindet sich von selbst neu.
+    path = getattr(websocket, "scope", {}).get("path")
+    return sessions.valid(token, touch=path in ACTIVE_WS_PATHS)
 
 
 def authenticate_websocket(
