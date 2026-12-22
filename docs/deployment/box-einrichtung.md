@@ -41,6 +41,13 @@ Weitere nur ein Teilschutz.
   sich die Systemplatte nicht einfach verschlüsseln; dann neu installieren.
 - **macOS:** FileVault unter „Datenschutz & Sicherheit“.
 
+!!! warning "Selbst entsperrende Platte schützt nicht vor Diebstahl der Box"
+    BitLocker mit TPM **ohne PIN** entsperrt sich beim Einschalten von selbst. Das hilft,
+    wenn jemand nur die Platte ausbaut, nicht beim Diebstahl der ganzen Box. Richten Sie
+    eine Start-PIN ein (LUKS: Passphrase beim Start statt TPM). Nach einem Stromausfall
+    liegen die Daten bis zum nächsten Serverstart im Klartext auf der Platte; in dieser
+    Zeit ist das der einzige Schutz.
+
 Prüfen, ob InselHort die Verschlüsselung erkennt:
 
 ```bash
@@ -87,6 +94,8 @@ Hinweise:
 
 - `init` verschlüsselt noch nichts. Gesperrt wird erst mit `jarvis datalock lock`.
 - Eine leere Passphrase lehnt die Box ab. Ein vorhandener Tresor wird nie überschrieben.
+- Was verschlüsselt wird und was nicht:
+  [Umfang des Tresors](../user-guide/autarkie-sicherheit.md#was-der-tresor-umfasst).
 - Meldet die Box „2FA ist noch nicht eingerichtet“, haben Sie Schritt 2 ausgelassen.
   Holen Sie ihn nach und führen Sie danach Schritt 4 aus.
 - Nach einem vernichteten Schlüssel oder mit alten `.enc`-Dateien geht nur
@@ -102,8 +111,8 @@ ein.
 
 ## 4. Sperren und Entsperren einmal üben (Pflicht)
 
-Der Server darf dabei nicht laufen (unter Windows lassen sich geöffnete Datenbanken nicht
-verschlüsseln).
+Der Server darf dabei nicht laufen; `lock` lehnt sonst ab. Meldet `status`
+„TEILWEISE GESPERRT“, hält ein Programm noch Dateien offen: beenden und `lock` wiederholen.
 
 ```bash
 jarvis datalock lock
@@ -115,8 +124,7 @@ Dieser Durchlauf ist mehr als ein Test: Das 2FA-Geheimnis des Betreibers (`totp_
 wird erst beim nächsten erfolgreichen `unlock` in den Tresor eingetragen, wenn es bei
 `init` noch nicht eingerichtet war. Danach zeigt `jarvis datalock status` `Host: gebunden`.
 **Das beweist nur die Bindung an die Hardware, nicht an das 2FA.** Einen Anzeigewert
-für die 2FA-Bindung gibt es nicht; sie ist erst bei einem Umzug auf andere Hardware
-sichtbar, wo die Box den 2FA-Code verlangt. Nach einer späteren Zurücksetzung des Betreiber-2FA: siehe
+für die 2FA-Bindung gibt es nicht. Ersetzt `unlock` eine ältere 2FA-Bindung, meldet es das. Nach einer späteren Zurücksetzung des Betreiber-2FA: siehe
 [Verlorenes 2FA-Gerät](../user-guide/autarkie-sicherheit.md#verlorenes-2fa-gerat).
 
 Kopieren Sie `datalock-key.json` nach diesem Durchlauf erneut (die Datei hat sich ggf.
@@ -153,6 +161,9 @@ Server neu starten.
 
 ## 6. Schalter in der Konfiguration
 
+**Vorher Modelle laden** (`ollama pull …` oder über die Oberfläche): Mit dem Netzwächter
+gelingt das nur noch nach einer Freigabe.
+
 Alle Schalter stehen in `config.toml` (Konfigurationsordner). **Tragen Sie die Zeilen in
 die Abschnitte ein, die dort schon vorhanden sind.** Ein zweiter `[security]`-Abschnitt
 oder doppelte Schlüssel machen die Datei ungültig, der Server startet dann nicht.
@@ -160,8 +171,9 @@ oder doppelte Schlüssel machen die Datei ungültig, der Server startet dann nic
 Unter `[security]`:
 
 ```toml
-idle_lock_minutes = 30           # Minuten ohne Anfrage bis zur Auto-Sperre (Standard 30), 0 = aus
-require_disk_encryption = true   # Server startet nicht ohne Plattenverschlüsselung (Standard false)
+idle_lock_minutes = 30           # Minuten ohne Nutzung bis zur Auto-Sperre (Standard 30), 0 = aus
+lock_on_exit = true              # auch nach Strg+C und 'jarvis stop' sperren (Standard false)
+require_disk_encryption = true   # Server startet nur mit nachgewiesener Plattenverschlüsselung (Standard false)
 block_egress = true              # Netzwächter (Standard false!), siehe Schritt 7
 ```
 
@@ -173,24 +185,31 @@ session_hours = 8
 idle_minutes = 30
 ```
 
-Eine Beispieldatei liegt unter `configs/openjarvis/examples/autarkie-box.toml` (enthält
-`block_egress = true`). Nach den Änderungen den Server neu starten.
+Eine Beispieldatei mit genau diesen Schaltern liegt unter
+`configs/openjarvis/examples/autarkie-box.toml`. Nach den Änderungen den Server neu starten.
 
 - **Netzwächter:** Ohne `block_egress = true` gibt es **keinen** Netzwächter.
-- **Plattenverschlüsselung:** Meldet die Prüfung nur „nicht feststellbar“, startet der
-  Server trotzdem und zeigt eine Warnung.
+- **Plattenverschlüsselung:** Auch „nicht feststellbar“ gilt als Fehlschlag, der Server
+  startet dann nicht. Unter Windows braucht die Prüfung Administratorrechte; die
+  mitgelieferte Windows-Aufgabe (`deploy/windows/jarvis-service.ps1`) läuft ohne sie. In
+  diesem Fall die Verschlüsselung selbst kontrollieren (`manage-bde -status C:`) und dann
+  `allow_unknown_disk_encryption = true` setzen. Eine nachweislich unverschlüsselte Platte
+  bleibt auch damit gesperrt.
+- **Sperren beim Beenden:** Mit `lock_on_exit = true` braucht jeder Neustart vorher
+  `jarvis datalock unlock`. Ein Start, der vorher scheitert (z. B. weil Ollama nicht
+  läuft), sperrt nicht.
 - **Login:** Mit eingeschaltetem Login darf der Server auch an andere Adressen als
   Loopback gebunden werden (z. B. `jarvis serve --host 0.0.0.0`). Ohne Login oder
   API-Schlüssel bricht `jarvis serve` in diesem Fall ab. Der Login verwendet das Cookie
   `oj_session` und einen CSRF-Header; hinter einem Reverse-Proxy müssen beide
   durchgereicht werden (siehe [API-Server](api-server.md#running-behind-a-reverse-proxy)).
-- **Auto-Sperre:** Sie setzt einen eingerichteten Tresor voraus. Danach muss jemand mit der
-  Passphrase `jarvis datalock unlock` ausführen und `jarvis serve` neu starten. Der Ablauf
-  ist mit echtem `jarvis serve` geprüft (Details in der
-  [Anleitung](../user-guide/autarkie-sicherheit.md)). Ein fremdes Programm auf dem
-  konfigurierten Port verhindert das Sperren nicht. Testen Sie ihn trotzdem einmal
-  mit `idle_lock_minutes = 2`. Kann `server-running.json` im Konfigurationsordner
-  nicht geschrieben werden, startet `jarvis serve` bei eingerichtetem Tresor nicht.
+- **Auto-Sperre:** Sie setzt einen eingerichteten Tresor voraus; ohne Tresor läuft der
+  Server weiter. Danach muss jemand mit der Passphrase `jarvis datalock unlock` ausführen
+  und `jarvis serve` neu starten. Was als Nutzung zählt, steht in der
+  [Anleitung](../user-guide/autarkie-sicherheit.md#daten-sperren-und-entsperren). Testen Sie
+  sie einmal mit `idle_lock_minutes = 2`. Kann `server-running.json` im
+  Konfigurationsordner nicht geschrieben werden, startet `jarvis serve` bei
+  eingerichtetem Tresor nicht.
 
 Optional: Schlüsselvernichtung nach Fehlversuchen. Das ist endgültig; Hinweise stehen
 unter [Crypto-Erase](../user-guide/autarkie-sicherheit.md#crypto-erase-optional).
@@ -201,7 +220,9 @@ jarvis datalock crypto-erase --nach 10
 
 ## 7. Netz sperren
 
-Zwei Schichten, beide nötig:
+Zwei Schichten, beide nötig. Die harte Grenze ist die Firewall (b): Programme, die der
+Server startet (MCP-Server, Kanal-Brücken, Shell- und Code-Werkzeuge), und Ollama laufen
+am Netzwächter (a) vorbei.
 
 **a) Netzwächter (Software).** Er ist erst aktiv, wenn `block_egress = true` gesetzt und
 der Server neu gestartet ist. Dann verbietet der Server jede Verbindung ins Internet
@@ -233,7 +254,10 @@ sudo deploy/systemd/egress-nft.sh --allow-ntp --allow-dns 192.168.1.1
 
 Ersetzen Sie `192.168.1.1` durch den DNS-Server Ihres Routers. Ausnahmen für DHCP, NTP
 und DNS sind sinnvoll, weil sonst die Box ihre Adresse oder die Uhr verliert (und mit
-falscher Uhr schlagen 2FA-Codes fehl). Zum Anwenden `-Apply` (Windows) bzw. `--apply`
+falscher Uhr schlagen 2FA-Codes fehl). Unter Linux gelten die Regeln ohne `--persist` nur
+bis zum Neustart; mit `--apply --persist` legt das Skript eine Regeldatei und einen
+systemd-Dienst an, der sie vor dem Netz lädt. Die Windows-Regeln bleiben von sich aus
+bestehen. Zum Anwenden `-Apply` (Windows) bzw. `--apply`
 (Linux) anhängen, zum Entfernen `-Remove` bzw. `--remove`.
 
 !!! danger "Die Skripte wurden nie mit Anwendung getestet"
@@ -269,6 +293,23 @@ Die Software-Freigabe öffnet die OS-Firewall nicht. Sind die Firewall-Skripte a
 die IT-Person sie für diese Zeit anpassen oder das Modell vorab auf einem anderen Rechner
 laden und per Datenträger übertragen.
 
+## Betrieb als Dienst (ungetestet)
+
+Die Vorlagen unter `deploy/` sind auf die Auto-Sperre abgestimmt, wurden damit aber
+**noch nicht auf einem echten System geprüft**:
+
+- **Nach Auto-Sperre oder sauberem Ende** (Exit-Code 0) startet der Dienst nicht von selbst
+  neu. Entsperren, dann den Dienst starten, z. B. unter Linux:
+  `sudo -u openjarvis HOME=/opt/openjarvis /opt/openjarvis/.venv/bin/jarvis datalock unlock`
+  und `sudo systemctl start openjarvis`. `datalock` immer als der Benutzer ausführen,
+  unter dem der Server läuft.
+- **Nach Absturz oder Stromausfall** sperrt der neu gestartete Dienst die Daten und
+  verweigert den Start. systemd und launchd versuchen es weiter und laufen nach dem
+  Entsperren von selbst an; die Windows-Aufgabe gibt nach drei Versuchen auf
+  (`Start-ScheduledTask -TaskName OpenJarvis`).
+- **Ältere launchd-Vorlage:** `KeepAlive` stand auf `true` und startete den Server auch nach
+  der Auto-Sperre neu. Bitte die neue Datei übernehmen.
+
 ## 8. Abnahme
 
 Mit dem Betreiber gemeinsam abhaken:
@@ -281,6 +322,8 @@ Mit dem Betreiber gemeinsam abhaken:
 - [ ] Login mit 2FA getestet; ein falscher Code wird abgelehnt
 - [ ] `block_egress = true` gesetzt, `jarvis egress status`: kein Ausgang; Zugriff auf eine Internetseite aus dem Serverprozess scheitert
 - [ ] Firewall-Skripte von der IT-Person getestet (oder bewusst nicht eingesetzt)
+- [ ] Platte entsperrt sich beim Einschalten nicht von selbst (PIN oder Passphrase)
+- [ ] `lock_on_exit = true` gesetzt; nach dem Beenden zeigt `status` „GESPERRT“
 - [ ] Auto-Sperre einmal mit kurzer Zeit ausprobiert
 - [ ] Elektrofachkraft und IT-Person stehen auf dem Wiederherstellungsblatt
 
