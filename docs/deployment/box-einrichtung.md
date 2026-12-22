@@ -239,7 +239,7 @@ falscher Uhr schlagen 2FA-Codes fehl). Zum Anwenden `-Apply` (Windows) bzw. `--a
     Box, auf die sie notfalls direkt zugreifen kann.
 
 !!! warning "Das Büronetz ist mitgesperrt"
-    **Windows:** Das Skript blockiert allen ausgehenden IPv4-Verkehr (TCP, UDP, ICMP) außer
+    **Windows:** Das Skript blockiert allen ausgehenden IP-Verkehr (IPv4 und IPv6; TCP, UDP, ICMP) außer
     Loopback, auch ins Büronetz. Ausgenommen sind nur DHCP, NTP und die mit `-AllowDns`
     genannten Server. Wer die Box mit `jarvis serve --host 0.0.0.0` aus dem Büronetz
     erreichen will, kann daran scheitern; ob Antworten auf eingehende Verbindungen

@@ -188,7 +188,8 @@ macht die Datei unbrauchbar, darum die Kopie). Das Bearbeiten selbst braucht kei
 Passphrase; ohne sie lässt sich der Tresor aber danach nicht entsperren. Der nächste
 `jarvis datalock unlock` bindet die Box neu. Das ist eine reine Richtlinienprüfung:
 Wer Platte, Passphrase und Dateizugriff hat, kann denselben Weg gehen. Er ist bewusst
-Handarbeit und hinterlässt eine Spur im Protokoll.
+Handarbeit. Dieser Weg schreibt keinen Eintrag in `hostbind.log`: Erst spätere
+Umzüge werden wieder protokolliert.
 
 **Passphrase verloren:** Es gibt keinen Weg zurück. Die Daten sind weg. Bei
 eingeschaltetem Crypto-Erase gilt das schon nach den eingestellten Fehlversuchen.
@@ -224,8 +225,8 @@ Ehrlich gesagt, damit Sie die Box richtig einsetzen:
   Wer als Administrator an der entsperrten Box sitzt, sieht die Daten. Sperren Sie die
   Box, wenn niemand sie braucht; die Auto-Sperre hilft dabei.
 - **SSDs:** Das Überschreiben von Klartext mit Nullen ist auf SSDs und
-  Journaling-Dateisystemen nicht verlässlich. Deshalb ist Ebene 1 (Vollplatten
-  verschlüsselung) Pflicht und Ebene 2 nur die Ergänzung.
+  Journaling-Dateisystemen nicht verlässlich. Deshalb ist Ebene 1
+  (Vollplattenverschlüsselung) Pflicht und Ebene 2 nur die Ergänzung.
 - **Crypto-Erase ist endgültig.** Ohne Passphrase gibt es keinen Weg zurück.
 - **Host-Bindung ist eine Richtlinienprüfung, kein kryptografischer Schutz.** Wer
   Plattenabbild und Passphrase hat, kann die Schlüsseldatei ändern. Geklonte Systeme
