@@ -128,7 +128,7 @@ export const authHeaders = (
 // that direct fetch() calls omitted the header and 401'd. `path` can be a
 // server-relative path or an absolute URL on the configured API server.
 // Never forward that server's credentials to another origin or app prefix.
-const resolveApiUrl = (path: string): string => {
+export const resolveApiUrl = (path: string): string => {
   if (path.startsWith('//') || path.includes('\\') || /[\u0000-\u001f\u007f]/.test(path) || path.trim() !== path) {
     throw new Error('Invalid API request URL');
   }
@@ -155,6 +155,109 @@ const resolveApiUrl = (path: string): string => {
   return url;
 };
 
+// ---------------------------------------------------------------------------
+// Anmeldung (Cookie-Sitzung). Ist sie am Server aus (404/nicht erreichbar),
+// bleibt alles wie bisher.
+// ---------------------------------------------------------------------------
+
+export interface AuthStatus {
+  loginEnabled: boolean;
+  authenticated: boolean;
+  username: string | null;
+  /** true, wenn der Status nicht ermittelt werden konnte (Timeout, Netzfehler, 5xx). */
+  unknown?: boolean;
+}
+
+export const CSRF_HEADER = 'X-OpenJarvis-CSRF';
+const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+const STATUS_TIMEOUT_MS = 4000;
+
+// null = noch nicht ermittelt
+let _loginEnabled: boolean | null = null;
+export const setLoginEnabled = (v: boolean | null): void => { _loginEnabled = v; };
+export const getLoginEnabled = (): boolean | null => _loginEnabled;
+
+/** Fragt /auth/status ab. 404, Netzfehler oder Unsinn = Login aus. */
+export async function fetchAuthStatus(): Promise<AuthStatus> {
+  const off: AuthStatus = { loginEnabled: false, authenticated: false, username: null };
+  const unknown: AuthStatus = { ...off, unknown: true };
+  try {
+    const res = await fetch(resolveApiUrl('/auth/status'), {
+      credentials: 'include',
+      signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout
+        ? AbortSignal.timeout(STATUS_TIMEOUT_MS) : undefined,
+    });
+    if (res.status === 401) {
+      _loginEnabled = true;
+      return { loginEnabled: true, authenticated: false, username: null };
+    }
+    // Nur eine saubere Antwort "Login aus" wird gemerkt; alles andere bleibt unbekannt.
+    if (res.status === 404) { _loginEnabled = false; return off; }
+    if (!res.ok) return unknown;
+    const data = await res.json();
+    if (data?.login_enabled !== true) { _loginEnabled = false; return off; }
+    _loginEnabled = true;
+    return {
+      loginEnabled: true,
+      authenticated: data.authenticated === true,
+      username: typeof data.username === 'string' ? data.username : null,
+    };
+  } catch {
+    return unknown;
+  }
+}
+
+export const redirectToLogin = (): void => {
+  if (typeof window === 'undefined' || !window.location) return;
+  if (window.location.pathname.startsWith('/login')) return;
+  window.location.assign('/login');
+};
+
+async function sessionExpired(res: Response): Promise<boolean> {
+  if (!getApiKey()) return true;
+  // Mit konfiguriertem API-Key: nur umleiten, wenn der Server eine fehlende
+  // Anmeldung meldet; ein falscher Key behält das bisherige Verhalten.
+  try {
+    const body = await res.clone().json();
+    return body?.detail === 'Anmeldung erforderlich';
+  } catch {
+    return false;
+  }
+}
+
+/** Bei 401 und aktivem Login auf /login umleiten (Status wird bei Bedarf einmal nachgefragt). */
+export async function handleUnauthorized(res: Response): Promise<void> {
+  if (res.status !== 401) return;
+  if (_loginEnabled === null) await fetchAuthStatus();
+  if (_loginEnabled && (await sessionExpired(res))) redirectToLogin();
+}
+
+const BACKGROUND_HEADER = 'X-OpenJarvis-Background';
+const BACKGROUND_AFTER_MS = 60_000;
+let _lastInput = Date.now();
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  for (const type of ['pointerdown', 'keydown', 'wheel', 'touchstart']) {
+    window.addEventListener(type, () => { _lastInput = Date.now(); }, { capture: true, passive: true });
+  }
+}
+
+/** Lesende Abfragen ohne Eingabe in der letzten Minute stammen von Pollern. Sie
+ *  dürfen weder die Sitzung noch die Auto-Sperre verlängern. */
+const isBackground = (method: string): boolean =>
+  SAFE_METHODS.has(method) && Date.now() - _lastInput > BACKGROUND_AFTER_MS;
+
+/** fetch mit Sitzungs-Cookie, CSRF-Header bei ändernden Methoden und 401-Behandlung.
+ *  Für alle Aufrufe an das OpenJarvis-Backend (nicht für externe URLs). */
+export async function sessionFetch(url: string, init: RequestInit = {}): Promise<Response> {
+  const method = (init.method ?? 'GET').toUpperCase();
+  const headers = { ...((init.headers as Record<string, string> | undefined) ?? {}) };
+  if (!SAFE_METHODS.has(method)) headers[CSRF_HEADER] = '1';
+  if (isBackground(method)) headers[BACKGROUND_HEADER] = '1';
+  const res = await fetch(url, { ...init, headers, credentials: 'include' });
+  await handleUnauthorized(res);
+  return res;
+}
+
 export const apiFetch = async (
   path: string,
   init: RequestInit = {},
@@ -163,7 +266,7 @@ export const apiFetch = async (
   const headers = authHeaders(
     (init.headers as Record<string, string> | undefined) ?? {},
   );
-  return fetch(url, { ...init, headers });
+  return sessionFetch(url, { ...init, headers });
 };
 
 async function tauriInvoke<T>(command: string, args: Record<string, unknown> = {}): Promise<T> {

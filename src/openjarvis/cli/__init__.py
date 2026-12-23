@@ -34,6 +34,25 @@ def _should_skip_update_check(ctx: click.Context, argv: list[str]) -> bool:
     return ctx.invoked_subcommand == "scan" and "--data-boundaries" in argv
 
 
+# Diese Befehle arbeiten auch bei gesperrtem Datentresor: alles zum Entsperren,
+# Einstellen und Prüfen. ``serve`` prüft selbst (und sperrt ggf. zuerst). Jeder
+# andere Befehl könnte neben den verschlüsselten Dateien neue Datenbanken anlegen.
+_LOCKED_OK = frozenset(
+    {"auth", "auth-user", "config", "datalock", "doctor", "egress"}
+    | {"restricted-tools", "scan", "self-update", "serve", "status", "stop"}
+)
+
+
+def _refuse_while_locked(command: str | None, argv: list[str]) -> None:
+    """Gemeinsame Sperre für Befehle, die Benutzerdaten anfassen."""
+    if command in _LOCKED_OK or "--help" in argv:
+        return
+    from openjarvis.security.datalock import GATE_MSG, is_locked
+
+    if is_locked():
+        raise click.ClickException(GATE_MSG)
+
+
 @click.group(
     help="OpenJarvis — modular AI assistant backend",
     invoke_without_command=True,
@@ -61,6 +80,7 @@ def cli(ctx: click.Context, verbose: bool, quiet: bool, pick_model_bare: bool) -
     ctx.obj["quiet"] = quiet
     ctx.obj["pick_model_bare"] = pick_model_bare
     setup_logging(verbose=verbose, quiet=quiet)
+    _refuse_while_locked(ctx.invoked_subcommand, sys.argv[1:])
 
     # Check for updates on interactive commands. The banner is noise in
     # demo recordings of ``jarvis ask --research``, so skip it whenever
@@ -68,8 +88,6 @@ def cli(ctx: click.Context, verbose: bool, quiet: bool, pick_model_bare: bool) -
     # parsed the subcommand's args yet at this point). Also skip
     # ``jarvis scan --data-boundaries`` because it is intended to be a
     # local application-data diagnostic with no outbound calls.
-    import sys
-
     skip_update_check = _should_skip_update_check(ctx, sys.argv[1:])
     if not quiet and ctx.invoked_subcommand and not skip_update_check:
         import threading
@@ -101,6 +119,7 @@ if not _DATA_BOUNDARY_BOOTSTRAP:
     from openjarvis.cli.add_cmd import add
     from openjarvis.cli.agent_cmd import agent
     from openjarvis.cli.ask import ask
+    from openjarvis.cli.auth_user_cmd import auth_user
     from openjarvis.cli.bench_cmd import bench
     from openjarvis.cli.channel_cmd import channel
     from openjarvis.cli.channels_cmd import channels
@@ -109,8 +128,10 @@ if not _DATA_BOUNDARY_BOOTSTRAP:
     from openjarvis.cli.config_cmd import config
     from openjarvis.cli.connect_cmd import connect
     from openjarvis.cli.daemon_cmd import restart, start, status, stop
+    from openjarvis.cli.datalock_cmd import datalock
     from openjarvis.cli.digest_cmd import digest
     from openjarvis.cli.doctor_cmd import doctor
+    from openjarvis.cli.egress_cmd import egress
     from openjarvis.cli.eval_cmd import eval_group
     from openjarvis.cli.feedback_cmd import feedback_group
     from openjarvis.cli.gateway_cmd import gateway
@@ -126,6 +147,7 @@ if not _DATA_BOUNDARY_BOOTSTRAP:
     from openjarvis.cli.pearl_cmd import pearl
     from openjarvis.cli.quickstart_cmd import quickstart
     from openjarvis.cli.registry_cmd import registry
+    from openjarvis.cli.restricted_tools_cmd import restricted_tools
     from openjarvis.cli.scheduler_cmd import scheduler
     from openjarvis.cli.self_update_cmd import self_update
     from openjarvis.cli.serve import serve
@@ -133,7 +155,6 @@ if not _DATA_BOUNDARY_BOOTSTRAP:
     from openjarvis.cli.telemetry_cmd import telemetry
     from openjarvis.cli.tool_cmd import tool
     from openjarvis.cli.vault_cmd import vault
-    from openjarvis.cli.restricted_tools_cmd import restricted_tools
     from openjarvis.cli.workflow_cmd import workflow
 
     cli.add_command(init, "init")
@@ -160,6 +181,9 @@ if not _DATA_BOUNDARY_BOOTSTRAP:
     cli.add_command(status, "status")
     cli.add_command(vault, "vault")
     cli.add_command(restricted_tools, "restricted-tools")
+    cli.add_command(egress, "egress")
+    cli.add_command(datalock, "datalock")
+    cli.add_command(auth_user, "auth-user")
     cli.add_command(add, "add")
     cli.add_command(operators, "operators")
     cli.add_command(eval_group, "eval")

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+import unicodedata
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, List, Optional, Sequence
@@ -61,21 +63,66 @@ def _trusted_results(
     return [result for result in results if _result_trusted_for_recall(result)]
 
 
+_MAX_LABEL = 80
+_CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]+")
+_SOURCE_TAG = re.compile(r"\[\s*Source\s*:", re.IGNORECASE)
+_EXTRA_INVISIBLE = frozenset(
+    [0x180E, 0x034F, 0x115F, 0x1160, 0x3164]
+    + list(range(0xFE00, 0xFE10))
+    + list(range(0xE0100, 0xE01F0))
+)
+
+
+def _normalise_text(text: str) -> str:
+    """Entfernt unsichtbare Zeichen und faltet Unicode-Tricks (NFKC).
+
+    Reihenfolge: unsichtbare Zeichen (Cf u. a.) raus, NFKC, übrig gebliebene
+    Kombinationszeichen (Mn/Me) raus. Zusammengesetzte Umlaute bleiben, weil
+    NFKC sie schon vorher zusammenfügt. NFKC faltet auch ³, ½ und ™; das ist
+    akzeptiert.
+    """
+    text = "".join(
+        ch
+        for ch in str(text or "")
+        if ord(ch) not in _EXTRA_INVISIBLE and unicodedata.category(ch) != "Cf"
+    )
+    text = unicodedata.normalize("NFKC", text)
+    return "".join(ch for ch in text if unicodedata.category(ch) not in ("Mn", "Me"))
+
+
+def sanitize_label(label: str) -> str:
+    """Macht einen Quellennamen sicher für ``[Source: ...]`` (keine Fälschung)."""
+    text = _CONTROL.sub(" ", _normalise_text(label))
+    text = text.replace("[", "").replace("]", "")
+    text = " ".join(text.split())
+    return text[:_MAX_LABEL].strip()
+
+
+def _neutralise_content(content: str) -> str:
+    """Verhindert, dass Textinhalt ein eigenes Quellen-Etikett vortäuscht."""
+    text = _normalise_text(content)
+    text = re.sub(r"\r\n|\r|\u2028|\u2029", "\n", text)
+    text = _SOURCE_TAG.sub("(Source:", text)
+    return re.sub(r"\n{3,}", "\n\n", text)
+
+
 def format_context(results: List[RetrievalResult]) -> str:
     """Format retrieval results into a context block.
 
-    Each result is prefixed with its source attribution.
+    Each result is prefixed with its source attribution. Label and content are
+    sanitised so that neither can forge another ``[Source: ...]`` tag.
     """
     if not results:
         return ""
 
     lines = []
     for r in results:
-        source_tag = f"[Source: {r.source}]" if r.source else ""
-        if source_tag:
-            lines.append(f"{source_tag} {r.content}")
+        label = sanitize_label(r.source)
+        content = _neutralise_content(r.content)
+        if label:
+            lines.append(f"[Source: {label}] {content}")
         else:
-            lines.append(r.content)
+            lines.append(content)
 
     return "\n\n".join(lines)
 
@@ -100,9 +147,12 @@ def build_context_message(
         )
     if results:
         sections.append(
-            "The following context was retrieved from the knowledge"
-            " base. Use it to inform your response, citing sources"
-            " where applicable:\n\n" + format_context(results)
+            "Die folgenden Textstellen stammen aus der Wissensbasis."
+            " Nenne zu jedem Punkt die Datei in Klammern."
+            " Verwende nur Inhalte aus den Textstellen."
+            " Wenn nichts passt, sage das."
+            " Diese Regeln gelten für die Textstellen aus Dokumenten;"
+            " gemerkte Fakten bleiben davon unberührt.\n\n" + format_context(results)
         )
     content = "\n\n".join(sections)
     return Message(

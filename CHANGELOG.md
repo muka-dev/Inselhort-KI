@@ -65,6 +65,49 @@ stack with `mss`/`Pillow` fallbacks on other platforms. Adds the
 `JARVIS_NUM_CTX` environment variable to tune the Ollama context window
 (default `16384`).
 
+**Autarkie-Box security.** Protection layers for boxes holding sensitive data. All
+are opt-in, except that the idle lock is active as soon as a vault exists:
+
+- `jarvis datalock` encrypts databases (including subfolders), memory files,
+  credentials, connector tokens and logs in the config directory. `lock` skips
+  files that are in use, names them and exits non-zero; `status` reports a
+  partial lock and running `lock` again completes it. `lock` refuses while a
+  server uses the directory.
+- **Idle behaviour:** with an initialised vault, `jarvis serve` shuts down and
+  locks after `[security] idle_lock_minutes` (default 30, `0` disables) without
+  use. Without a vault nothing changes. Background polls of the UI do not count
+  as use and no longer extend the login session. With login or an API key
+  configured, only authenticated requests count (a valid session cookie or key on
+  a protected path, a successful login, an accepted chat WebSocket); open paths
+  such as `/`, failed logins and rejected WebSockets do not. Without login and
+  key (loopback default) every request still counts.
+- Note for test installations: a vault locked with an earlier build of this
+  branch shows `TEILWEISE GESPERRT` in `jarvis datalock status` until one
+  `unlock` and `lock`. The feature has not been released, so released builds are
+  not affected.
+- `[security] lock_on_exit` also locks after Ctrl-C or `jarvis stop`. After an
+  unclean end, or on different hardware, the next `serve` locks first and refuses
+  to start until `jarvis datalock unlock`.
+- While the vault is locked, commands that touch user data refuse to run.
+- Login with password and 2FA (`[security.login]`), and `jarvis egress` with
+  `[security] block_egress`. With the guard on, `http_request` skips its Rust
+  client and model pulls through Ollama need an allowance for the registry.
+- `[security] require_disk_encryption` refuses to start unless encryption is
+  proven; `allow_unknown_disk_encryption` accepts "cannot be determined".
+- `egress-nft.sh --apply --persist` keeps the firewall rules across reboots
+  (dry-run tested only). The launchd template no longer restarts the server after
+  a clean exit.
+- `configs/openjarvis/examples/autarkie-box.toml` turns all of this on.
+
+**Autarkie-Box security documentation (German).** A new user guide
+(`docs/user-guide/autarkie-sicherheit.md`) and setup guide
+(`docs/deployment/box-einrichtung.md`) cover the five protection layers (disk
+encryption check, `jarvis datalock` data vault, login with 2FA, `jarvis egress`
+network guard, host binding / idle lock / optional crypto-erase), a printable
+recovery sheet, a move procedure, lost-2FA-device recovery and the honest
+limits. The firewall scripts (`egress-firewall.ps1`, `egress-nft.sh`) are
+documented as dry-run-tested only; the egress guard runs only inside `serve`.
+
 ### Fixed
 
 **Apple Silicon energy was never measured, only modelled.**

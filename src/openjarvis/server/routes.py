@@ -1366,6 +1366,12 @@ async def pull_model(request: Request):
             detail="Model pulling is only supported with the Ollama engine",
         )
 
+    from openjarvis.security.egress import model_pull_refusal
+
+    refusal = model_pull_refusal(model_name)
+    if refusal:
+        raise HTTPException(status_code=403, detail=refusal)
+
     import httpx as _httpx
 
     try:

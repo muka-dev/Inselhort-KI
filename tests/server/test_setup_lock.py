@@ -1,4 +1,4 @@
-"""Beta-Sperre: Downloads nur mit Freigabe, Modelle nicht löschbar, Setup-Status aus inference.json."""
+"""Beta-Sperre: Download nur mit Freigabe, kein Löschen, inference.json zählt."""
 
 import asyncio
 import json
@@ -57,9 +57,7 @@ def test_scan_finds_complete_model_and_orphan_blobs(tmp_path):
     (tmp_path / "blobs" / ("sha256-" + "0" * 64)).write_bytes(b"abandoned")
     mdir = tmp_path / "manifests" / "registry.ollama.ai" / "library" / "qwen3.5"
     mdir.mkdir(parents=True)
-    (mdir / "2b").write_text(
-        json.dumps({"layers": [{"digest": f"sha256:{d}"}]})
-    )
+    (mdir / "2b").write_text(json.dumps({"layers": [{"digest": f"sha256:{d}"}]}))
     res = wiz._scan_ollama_dir(tmp_path)
     assert res["models"] == [{"name": "qwen3.5:2b", "complete": True}]
     assert res["orphan_bytes"] == len(b"abandoned")

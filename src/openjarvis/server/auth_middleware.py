@@ -6,15 +6,65 @@ import base64
 import logging
 import os
 import secrets
+from http.cookies import CookieError, SimpleCookie
 
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
+from openjarvis.security.idle_lock import (
+    ACTIVE_WS_PATHS,
+    SCOPE_AUTH_ACTIVE,
+    SCOPE_AUTHENTICATED,
+    is_background,
+)
+
 logger = logging.getLogger(__name__)
 
 _WS_AUTH_PROTOCOL = "openjarvis.auth.v1"
 _WS_KEY_PROTOCOL_PREFIX = "openjarvis.key.b64url."
+
+SESSION_COOKIE = "oj_session"
+# CSRF-Regel für Cookie-Anmeldung bei ändernden Methoden (siehe csrf_ok).
+CSRF_HEADER = "X-OpenJarvis-CSRF"
+_SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+
+
+def _origin_matches_host(headers) -> bool:  # noqa: ANN001
+    """Ohne Origin-Kopfzeile (kein Browser-Querzugriff) ok; sonst muss sie passen."""
+    origin = headers.get("origin")
+    if origin is None:
+        return True
+    host = headers.get("x-forwarded-host") or headers.get("host") or ""
+    netloc = origin.split("://", 1)[-1].rstrip("/")
+    return bool(host) and "://" in origin and netloc.lower() == host.lower()
+
+
+def csrf_ok(request) -> bool:  # noqa: ANN001
+    """CSRF-Schutz für Cookie-Anmeldung bei POST/PUT/PATCH/DELETE.
+
+    ``SameSite=Strict`` hält Browser schon davon ab, das Cookie bei
+    Querseiten-Anfragen mitzusenden. Zusätzlich verlangen wir BEIDES: die
+    eigene Kopfzeile ``X-OpenJarvis-CSRF: 1`` (kann eine fremde Seite ohne
+    CORS-Freigabe nicht setzen) und, falls ein ``Origin`` mitkommt, dass er
+    zum Host passt (fängt eine zu großzügige CORS-Konfiguration ab). Reine
+    Bearer-Key-Clients sind nicht betroffen.
+    """
+    if request.method in _SAFE_METHODS:
+        return True
+    return request.headers.get(CSRF_HEADER) == "1" and _origin_matches_host(
+        request.headers
+    )
+
+
+def _cookie_from_header(raw: str, name: str = SESSION_COOKIE) -> str:
+    try:
+        jar = SimpleCookie()
+        jar.load(raw)
+    except (CookieError, ValueError):
+        return ""
+    morsel = jar.get(name)
+    return morsel.value if morsel else ""
 
 
 def _api_keys_match(presented: str, expected: str) -> bool:
@@ -34,9 +84,11 @@ class AuthMiddleware(BaseHTTPMiddleware):
     per-channel signature verification instead.
     """
 
-    def __init__(self, app, api_key: str = "") -> None:  # noqa: ANN001
+    def __init__(self, app, api_key: str = "", sessions=None) -> None:  # noqa: ANN001
         super().__init__(app)
         self._api_key = api_key or os.environ.get("OPENJARVIS_API_KEY", "")
+        # Login aktiv: gültiges Sitzungs-Cookie gilt alternativ zum API-Key.
+        self._sessions = sessions
 
     async def dispatch(self, request: Request, call_next):  # noqa: ANN001
         # Browser CORS preflights never carry Authorization, and rejecting
@@ -46,6 +98,10 @@ class AuthMiddleware(BaseHTTPMiddleware):
         # preflight is identified by both headers required by the CORS protocol.
         if self._is_cors_preflight(request):
             return await call_next(request)
+        # Für die Auto-Sperre: Nur angemeldete Anfragen zählen als Nutzung.
+        request.scope[SCOPE_AUTH_ACTIVE] = True
+        if self._sessions is not None and self._requires_auth(request.url.path):
+            return await self._dispatch_with_login(request, call_next)
         if self._api_key and self._requires_auth(request.url.path):
             auth = request.headers.get("Authorization", "")
             if not auth:
@@ -60,7 +116,28 @@ class AuthMiddleware(BaseHTTPMiddleware):
                     {"detail": "Invalid API key"},
                     status_code=401,
                 )
+            request.scope[SCOPE_AUTHENTICATED] = True
         return await call_next(request)
+
+    async def _dispatch_with_login(self, request: Request, call_next):  # noqa: ANN001
+        auth = request.headers.get("Authorization", "")
+        if auth and self._api_key:
+            scheme, _, token = auth.partition(" ")
+            if scheme.lower() == "bearer" and _api_keys_match(token, self._api_key):
+                request.scope[SCOPE_AUTHENTICATED] = True
+                return await call_next(request)
+        cookie = request.cookies.get(SESSION_COOKIE, "")
+        # Hintergrundabfragen verlängern die Sitzung nicht (siehe idle_lock).
+        if cookie and self._sessions.valid(
+            cookie, touch=not is_background(request.scope)
+        ):
+            if not csrf_ok(request):
+                return JSONResponse(
+                    {"detail": "CSRF-Prüfung fehlgeschlagen"}, status_code=403
+                )
+            request.scope[SCOPE_AUTHENTICATED] = True
+            return await call_next(request)
+        return JSONResponse({"detail": "Anmeldung erforderlich"}, status_code=401)
 
     @staticmethod
     def _is_cors_preflight(request: Request) -> bool:
@@ -101,8 +178,8 @@ def generate_api_key() -> str:
     return f"oj_sk_{secrets.token_urlsafe(32)}"
 
 
-def check_bind_safety(host: str, *, api_key: str) -> None:
-    """Refuse to bind non-loopback without an API key.
+def check_bind_safety(host: str, *, api_key: str, login_enabled: bool = False) -> None:
+    """Refuse to bind non-loopback without an API key or an enabled login.
 
     Raises ``SystemExit`` if *host* is not a loopback address and
     *api_key* is empty.
@@ -115,7 +192,7 @@ def check_bind_safety(host: str, *, api_key: str) -> None:
     except ValueError:
         is_loop = host in ("localhost", "")
 
-    if not is_loop and not api_key:
+    if not is_loop and not api_key and not login_enabled:
         logger.error(
             "Binding to %s requires OPENJARVIS_API_KEY to be set. "
             "Run: jarvis auth generate-key",
@@ -157,6 +234,26 @@ def _offered_websocket_auth(websocket) -> tuple[str, str | None]:  # noqa: ANN00
     return credentials[0], _WS_AUTH_PROTOCOL
 
 
+def _login_sessions(websocket):  # noqa: ANN001
+    state = getattr(getattr(websocket, "app", None), "state", None)
+    return getattr(state, "login_sessions", None)
+
+
+def _session_cookie_valid(websocket, sessions) -> bool:  # noqa: ANN001
+    """Sitzungs-Cookie aus den Handshake-Kopfzeilen; Origin muss zum Host passen.
+
+    Browser setzen bei WebSockets immer ``Origin``; ohne diese Prüfung könnte
+    eine fremde Seite (Cross-Site WebSocket Hijacking) das Cookie nutzen.
+    """
+    headers = websocket.headers
+    token = _cookie_from_header(headers.get("cookie", ""))
+    if not token or not _origin_matches_host(headers):
+        return False
+    # Nur der Chat zählt als Nutzung; das Ereignis-Abo verbindet sich von selbst neu.
+    path = getattr(websocket, "scope", {}).get("path")
+    return sessions.valid(token, touch=path in ACTIVE_WS_PATHS)
+
+
 def authenticate_websocket(
     websocket,  # noqa: ANN001
     expected_key: str,
@@ -170,11 +267,18 @@ def authenticate_websocket(
     """
     credential_protocol, selected_protocol = _offered_websocket_auth(websocket)
 
+    sessions = _login_sessions(websocket)
+
     # Match AuthMiddleware's local, keyless behavior. If a stale client still
     # offers a well-formed auth protocol, negotiate it so the browser does not
     # fail an otherwise allowed handshake.
-    if not expected_key:
+    if not expected_key and sessions is None:
         return True, selected_protocol
+
+    if sessions is not None and _session_cookie_valid(websocket, sessions):
+        return True, selected_protocol
+    if not expected_key:
+        return False, selected_protocol
 
     auth = websocket.headers.get("authorization", "")
     scheme, _, header_token = auth.partition(" ")

@@ -12,6 +12,8 @@ import { LogsPage } from './pages/LogsPage';
 import { CommandPalette } from './components/CommandPalette';
 import { SetupScreen } from './components/SetupScreen';
 import { SetupPage } from './pages/SetupPage';
+import { LoginPage } from './pages/LoginPage';
+import { RequireLogin } from './components/RequireLogin';
 import { fetchSetupState } from './lib/setup-api';
 import { Toaster } from './components/ui/sonner';
 import { useAppStore } from './lib/store';
@@ -221,6 +223,8 @@ export default function App() {
     <>
       <UpdateChecker />
       <Routes>
+        <Route path="login" element={<LoginPage />} />
+        <Route element={<RequireLogin />}>
         <Route path="setup" element={<SetupPage />} />
         <Route element={<Layout />}>
           <Route index element={<ChatPage />} />
@@ -230,6 +234,7 @@ export default function App() {
           <Route path="data-sources" element={<DataSourcesPage />} />
           <Route path="agents" element={<AgentsPage />} />
           <Route path="logs" element={<LogsPage />} />
+        </Route>
         </Route>
       </Routes>
       <Toaster position="bottom-right" />

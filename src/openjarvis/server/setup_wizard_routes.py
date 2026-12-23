@@ -39,10 +39,7 @@ _FRIENDLY = {
     ),
     "notfound": "This model was not found. Please choose another one.",
     "disk": "There is not enough free storage on this box.",
-    "generic": (
-        "The download was interrupted. "
-        "It will resume on the next attempt."
-    ),
+    "generic": ("The download was interrupted. It will resume on the next attempt."),
 }
 
 
@@ -106,7 +103,8 @@ def build_model_options(
             "desc": "European alternative, lean and fast.",
         },
     ]
-    # Bereits lokal installierte Qwen-/Mistral-Modelle anbieten, damit kein Download nötig ist.
+    # Bereits lokal installierte Qwen-/Mistral-Modelle anbieten,
+    # damit kein Download nötig ist.
     listed = {o["id"] for o in options}
     for name in installed:
         low = name.lower()
@@ -114,14 +112,16 @@ def build_model_options(
             continue
         if "embed" in low:
             continue
-        options.append({
-            "id": name,
-            "family": "Qwen" if "qwen" in low else "Mistral",
-            "origin": "Already on this box",
-            "recommended": False,
-            "size_gb": 0.0,
-            "desc": "Already on this box. No download needed.",
-        })
+        options.append(
+            {
+                "id": name,
+                "family": "Qwen" if "qwen" in low else "Mistral",
+                "origin": "Already on this box",
+                "recommended": False,
+                "size_gb": 0.0,
+                "desc": "Already on this box. No download needed.",
+            }
+        )
     for o in options:
         o["fits"] = o["size_gb"] * 1.3 <= max(usable_gb, 0.1) or usable_gb == 0
         o["installed"] = o["id"] in installed
@@ -156,7 +156,7 @@ def _ollama_host(request: Request) -> str:
 
 
 def _scan_ollama_dir(models_dir: Path) -> Dict[str, Any]:
-    """Liest Ollama-Manifeste eines Modellordners: vollständige Modelle und verwaiste Blobs."""
+    """Liest Ollama-Manifeste: vollständige Modelle und verwaiste Blobs."""
     import os
 
     manifests = models_dir / "manifests"
@@ -217,7 +217,7 @@ def scan_local_models() -> List[Dict[str, Any]]:
 
 
 def _inference_setup_done() -> bool:
-    """Setup gilt als erledigt, wenn die Desktop-Startkonfiguration ein bestätigtes Modell enthält.
+    """Erledigt, wenn die Desktop-Startkonfiguration ein bestätigtes Modell enthält.
 
     ``inference.json`` ist die Quelle der Wahrheit für den Desktop-Start (lib.rs);
     der Marker allein greift nicht, wenn der Assistent vor dem letzten Klick abbricht.
@@ -227,7 +227,11 @@ def _inference_setup_done() -> bool:
         cfg = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return False
-    return cfg.get("kind") == "ollama" and cfg.get("confirmed") is True and bool(cfg.get("model"))
+    return (
+        cfg.get("kind") == "ollama"
+        and cfg.get("confirmed") is True
+        and bool(cfg.get("model"))
+    )
 
 
 @router.get("/state")
@@ -269,6 +273,11 @@ async def setup_pull(request: Request) -> StreamingResponse:
         raise HTTPException(status_code=400, detail="Invalid model selection.")
     if body.get("confirmed") is not True:
         raise HTTPException(status_code=403, detail="Download not confirmed.")
+    from openjarvis.security.egress import model_pull_refusal
+
+    refusal = model_pull_refusal(model)
+    if refusal:
+        raise HTTPException(status_code=403, detail=refusal)
     host = _ollama_host(request)
 
     async def events() -> AsyncIterator[str]:

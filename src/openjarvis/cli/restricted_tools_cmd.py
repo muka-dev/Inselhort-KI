@@ -48,10 +48,14 @@ def setup() -> None:
     click.echo(f"Oder per Link: {uri}\n")
     code = click.prompt("Aktueller 6-stelliger Code aus der App", type=str)
     try:
-        rt.confirm_setup(code)
+        recovery = rt.confirm_setup(code)
     except rt.RestrictedToolsError as exc:
         raise click.ClickException(str(exc)) from exc
-    click.echo("2FA ist eingerichtet.")
+    click.echo("2FA ist eingerichtet.\n")
+    click.echo("Wiederherstellungscodes (jeder nur einmal verwendbar):")
+    click.echo("Bitte jetzt sicher aufschreiben. Sie werden nie wieder angezeigt.\n")
+    for item in recovery:
+        click.echo(f"  {item}")
 
 
 @restricted_tools.command()

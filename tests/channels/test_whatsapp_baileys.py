@@ -74,6 +74,22 @@ class TestEnsureBridge:
             with pytest.raises(RuntimeError, match="Node.js is required"):
                 ch._ensure_bridge()
 
+    @pytest.mark.parametrize("npm", [None, "npm"])
+    def test_connect_reports_error_when_npm_is_unusable(self, tmp_path, npm):
+        ch = WhatsAppBaileysChannel()
+        ch._runtime_dir = tmp_path
+        found = {"node": "node", "npm": npm}
+        with (
+            patch("shutil.which", side_effect=found.get),
+            patch("subprocess.run", side_effect=FileNotFoundError("npm")) as run,
+            patch("subprocess.Popen") as popen,
+        ):
+            ch.connect()
+
+        assert ch.status() == ChannelStatus.ERROR
+        assert run.call_count == (0 if npm is None else 1)
+        popen.assert_not_called()
+
 
 # ---------------------------------------------------------------------------
 # Connect / Disconnect lifecycle

@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 import pathlib
+import signal
 import threading
 import time
 
@@ -475,6 +477,37 @@ def create_app(
                 except Exception:
                     pass
 
+    # Auto-Sperre: Leerlauf -> sauber herunterfahren; ``serve`` sperrt danach.
+    _idle_minutes = getattr(getattr(config, "security", None), "idle_lock_minutes", 0)
+    if isinstance(_idle_minutes, (int, float)) and _idle_minutes > 0:
+        from openjarvis.security.idle_lock import (
+            IdleLock,
+            count_background_work,
+            watch,
+        )
+
+        app.state.idle_lock = IdleLock(_idle_minutes * 60)
+        # ``run_server`` ersetzt das durch ein Ende mit Exit-Code 0.
+        app.state.idle_shutdown = lambda: signal.raise_signal(signal.SIGINT)
+        if bus is not None:
+            count_background_work(app.state.idle_lock, bus)
+
+        def _background_busy() -> bool:
+            """Läuft gerade ein Agent (auch ohne neue Ereignisse)?"""
+            return agent_manager is not None and any(
+                a.get("status") == "running" for a in agent_manager.list_agents()
+            )
+
+        @app.on_event("startup")
+        async def _start_idle_watch() -> None:
+            app.state.idle_task = asyncio.create_task(
+                watch(
+                    app.state.idle_lock,
+                    lambda: app.state.idle_shutdown(),
+                    busy=_background_busy,
+                )
+            )
+
     app.include_router(router)
     app.include_router(dashboard_router)
     app.include_router(comparison_router)
@@ -504,13 +537,34 @@ def create_app(
 
     app.add_middleware(TimezoneMiddleware)
 
-    # API key authentication middleware
-    if api_key:
+    if getattr(app.state, "idle_lock", None) is not None:
+        from openjarvis.security.idle_lock import IdleLockMiddleware
+
+        app.add_middleware(IdleLockMiddleware, idle=app.state.idle_lock)
+
+    # Login (Passwort + TOTP, Ebene 3): Routen, Sitzungsspeicher
+    _login_cfg = getattr(getattr(config, "security", None), "login", None)
+    login_sessions = None
+    app.state.login_sessions = None  # einzige Quelle für HTTP und WebSocket
+    if getattr(_login_cfg, "enabled", False) is True:
+        from openjarvis.server.login_routes import install_login
+
+        login_sessions = install_login(
+            app,
+            session_hours=getattr(_login_cfg, "session_hours", 8),
+            idle_minutes=getattr(_login_cfg, "idle_minutes", 30),
+        )
+
+    # API key / session authentication middleware
+    if api_key or login_sessions is not None:
         try:
             from openjarvis.server.auth_middleware import AuthMiddleware
 
-            app.add_middleware(AuthMiddleware, api_key=api_key)
+            app.add_middleware(AuthMiddleware, api_key=api_key, sessions=login_sessions)
         except Exception as exc:
+            if login_sessions is not None:
+                # Login ohne Schutzschicht wäre offen: lieber nicht starten.
+                raise
             logger.debug("Auth middleware init skipped: %s", exc)
 
     # Register CORS last so it is the outermost middleware. In addition to

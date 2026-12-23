@@ -156,6 +156,12 @@ def info(model_name: str) -> None:
 
 def ollama_pull(host: str, model_name: str, console: Console) -> bool:
     """Pull a model via Ollama API. Returns True on success."""
+    from openjarvis.security.egress import model_pull_refusal
+
+    refusal = model_pull_refusal(model_name)
+    if refusal:
+        console.print(refusal, markup=False)
+        return False
     console.print(f"Pulling [cyan]{model_name}[/cyan] via Ollama...")
     try:
         with httpx.stream(

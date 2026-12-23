@@ -175,7 +175,7 @@ def test_datev_extf_cp1252(tmp_path: Path):
 def test_gobd_index_xml(tmp_path: Path):
     (tmp_path / "index.xml").write_text(
         '<?xml version="1.0" encoding="UTF-8"?>'
-        '<DataSet><Media><Name>CD1</Name>'
+        "<DataSet><Media><Name>CD1</Name>"
         "<Table><URL>konten.csv</URL><Name>Konten</Name>"
         "<VariableLength><ColumnDelimiter>;</ColumnDelimiter>"
         "<TextEncapsulator>&quot;</TextEncapsulator>"

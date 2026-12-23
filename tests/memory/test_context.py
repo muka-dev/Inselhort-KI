@@ -92,7 +92,7 @@ def test_build_context_message_role():
     ]
     msg = build_context_message(results)
     assert msg.role == Role.SYSTEM
-    assert "knowledge base" in msg.content
+    assert "Wissensbasis" in msg.content
     assert "test" in msg.content
 
 

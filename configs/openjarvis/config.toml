@@ -122,3 +122,7 @@ db_path = "~/.openjarvis/traces.db"
 host = "127.0.0.1"
 port = 8000
 agent = "native_openhands"
+
+# Netzwächter (Ebene 4): [security] block_egress ist standardmäßig false, damit
+# bestehende Installationen unverändert bleiben. Die Autarkie-Box setzt es auf
+# true, siehe configs/openjarvis/examples/autarkie-box.toml.

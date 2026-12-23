@@ -1475,6 +1475,15 @@ class CapabilitiesConfig:
 
 
 @dataclass(slots=True)
+class LoginConfig:
+    """Login mit Passwort und TOTP für Oberfläche und API (``[security.login]``)."""
+
+    enabled: bool = False
+    session_hours: float = 8
+    idle_minutes: float = 30
+
+
+@dataclass(slots=True)
 class SecurityConfig:
     """Security guardrails settings."""
 
@@ -1503,6 +1512,20 @@ class SecurityConfig:
         default_factory=lambda: str(get_config_dir() / ".vault_key")
     )
     capabilities: CapabilitiesConfig = field(default_factory=CapabilitiesConfig)
+    # Minuten ohne Anfrage bis zur Auto-Sperre des Datentresors; 0 = aus.
+    idle_lock_minutes: int = 30
+    # True: Datentresor nach jedem Serverende sperren (nicht nur bei Leerlauf).
+    lock_on_exit: bool = False
+    # True: Serverstart bricht ab, wenn die Systemplatte nicht nachweislich
+    # verschlüsselt ist; "nicht feststellbar" zählt als Fehlschlag, außer
+    # allow_unknown_disk_encryption ist gesetzt.
+    require_disk_encryption: bool = False
+    allow_unknown_disk_encryption: bool = False
+    # True: Netzwächter (Ebene 4) blockiert jeden Ausgang außer Loopback, bis
+    # ``jarvis egress allow`` ihn mit 2FA freigibt. Standard aus, die
+    # Autarkie-Box-Konfiguration setzt es auf true.
+    block_egress: bool = False
+    login: LoginConfig = field(default_factory=LoginConfig)
 
 
 # ---------------------------------------------------------------------------
@@ -2564,6 +2587,7 @@ __all__ = [
     "BlueBubblesChannelConfig",
     "BrowserConfig",
     "CapabilitiesConfig",
+    "LoginConfig",
     "ChannelConfig",
     "ConfigurationError",
     "DEFAULT_CONFIG_DIR",

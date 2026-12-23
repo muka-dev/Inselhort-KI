@@ -198,8 +198,18 @@ nav:
       - Benchmarks: user-guide/benchmarks.md
       - System Access: user-guide/system-access.md
       - Security: user-guide/security.md
+      - Autarkie-Box Sicherheit: user-guide/autarkie-sicherheit.md
+      - Wiederherstellungsblatt: user-guide/wiederherstellungsblatt.md
       - Data Boundary Scan: user-guide/data-boundary-scan.md
       - LLM-guided spec search: user-guide/llm-guided-spec-search.md
+  - Deployment:
+      - Overview: deployment/index.md
+      - Docker: deployment/docker.md
+      - systemd: deployment/systemd.md
+      - launchd: deployment/launchd.md
+      - Render: deployment/render.md
+      - API Server: deployment/api-server.md
+      - Box einrichten: deployment/box-einrichtung.md
   - Leaderboard: leaderboard.md
   - Roadmap: development/roadmap.md
   - Development:

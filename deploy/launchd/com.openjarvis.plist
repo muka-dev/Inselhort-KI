@@ -27,8 +27,13 @@
     -->
     <key>RunAtLoad</key>
     <true/>
+    <!-- Restart after a crash, but not after a clean exit: the idle lock ends
+         the server with code 0 and it must stay down until someone unlocks. -->
     <key>KeepAlive</key>
-    <true/>
+    <dict>
+        <key>SuccessfulExit</key>
+        <false/>
+    </dict>
     <key>StandardOutPath</key>
     <string>/tmp/openjarvis.stdout.log</string>
     <key>StandardErrorPath</key>

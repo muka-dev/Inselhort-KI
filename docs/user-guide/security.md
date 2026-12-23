@@ -16,6 +16,12 @@ Use the host scan before storing sensitive data on the machine. Use the data-bou
 
 See [Data Boundary Scan](data-boundary-scan.md) for the application config diagnostic and [BoundaryGuard](#guardrailsengine) below for runtime scanning.
 
+!!! info "Autarkie-Box"
+    Für Boxen mit sensiblen Daten (Praxis, Kanzlei, Handwerk, Verwaltung) gibt es zusätzlich
+    Datentresor, Login mit 2FA, Netzwächter und Host-Bindung. Siehe
+    [Autarkie-Box: Sicherheit im Alltag](autarkie-sicherheit.md) und
+    [Box einrichten](../deployment/box-einrichtung.md).
+
 ---
 
 ## Overview
