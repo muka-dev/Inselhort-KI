@@ -8,6 +8,7 @@ valid enum returns).
 from __future__ import annotations
 
 import importlib
+import shutil
 
 import pytest
 
@@ -39,8 +40,11 @@ def test_has_channel_id(channel_entry):
     assert len(channel_cls.channel_id) > 0
 
 
-def test_connect_no_credentials_no_crash(channel_entry):
+def test_connect_no_credentials_no_crash(channel_entry, monkeypatch):
     key, channel_cls = channel_entry
+    if key == "whatsapp_baileys":
+        # Without this, connect() runs a real "npm install" (network).
+        monkeypatch.setattr(shutil, "which", lambda *args, **kwargs: None)
     ch = channel_cls()
     ch.connect()
     # Should not raise — just set status to ERROR or DISCONNECTED
