@@ -194,9 +194,7 @@ def confirm_setup(
         return _confirm_setup_locked(state_file, code, now)
 
 
-def _confirm_setup_locked(
-    state_file: Path, code: str, now: float | None
-) -> list[str]:
+def _confirm_setup_locked(state_file: Path, code: str, now: float | None) -> list[str]:
     now = time.time() if now is None else now
     data = read_state(state_file)
     if not data.get("secret") or data.get("confirmed"):
@@ -222,9 +220,7 @@ def _confirm_setup_locked(
     return codes
 
 
-def use_recovery_code(
-    state_file: Path, code: str, *, now: float | None = None
-) -> None:
+def use_recovery_code(state_file: Path, code: str, *, now: float | None = None) -> None:
     """Wiederherstellungscode einmalig verbrauchen.
 
     Fehlversuche zählen zur selben Sperre wie falsche TOTP-Codes.

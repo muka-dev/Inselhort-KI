@@ -499,8 +499,11 @@ def _wait_and_lock(
     end = time.monotonic() + deadline
     while _process_alive(pid, started):
         if time.monotonic() >= end:
-            _log("FEHLER", f"Server (PID {pid}) ist nach {deadline:.0f} s noch aktiv; "
-                           "Auto-Sperre abgebrochen, Daten bleiben entsperrt.")
+            _log(
+                "FEHLER",
+                f"Server (PID {pid}) ist nach {deadline:.0f} s noch aktiv; "
+                "Auto-Sperre abgebrochen, Daten bleiben entsperrt.",
+            )
             return False
         time.sleep(0.5)
     end = time.monotonic() + retry_for

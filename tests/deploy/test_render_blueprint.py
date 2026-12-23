@@ -3,6 +3,7 @@
 import json
 import shlex
 import subprocess
+import sys
 from pathlib import Path
 
 import yaml
@@ -41,14 +42,10 @@ def _docker_json_instruction(name: str) -> list[str]:
 
 def _run_fake_jarvis(tmp_path: Path, argv: list[str]) -> list[str]:
     """Run an argv assembled with Docker's exec-form ENTRYPOINT semantics."""
-    fake_jarvis = tmp_path / "jarvis"
-    fake_jarvis.write_text(
-        "#!/bin/sh\nprintf '%s\\0' \"$@\"\n",
-        encoding="utf-8",
-    )
-    fake_jarvis.chmod(0o755)
+    # Python stands in for the binary: a #!/bin/sh stub cannot run on Windows.
+    echo = "import sys; sys.stdout.write(''.join(a + chr(0) for a in sys.argv[1:]))"
     completed = subprocess.run(
-        [str(fake_jarvis), *argv[1:]],
+        [sys.executable, "-c", echo, *argv[1:]],
         check=True,
         capture_output=True,
     )

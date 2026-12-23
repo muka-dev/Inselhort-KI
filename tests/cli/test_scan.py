@@ -7,6 +7,8 @@ import sys
 from subprocess import CompletedProcess
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from openjarvis.cli.scan_cmd import PrivacyScanner, ScanResult
 
 # ---------------------------------------------------------------------------
@@ -317,9 +319,13 @@ class TestICloudSync:
 class TestRunQuick:
     """Tests for run_quick subset."""
 
-    def test_run_quick_returns_subset(self) -> None:
+    @pytest.mark.parametrize("plat", ["linux", "darwin"])
+    def test_run_quick_returns_subset(
+        self, plat: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Result tags only know "linux" and "darwin": pin the host platform.
+        monkeypatch.setattr(sys, "platform", plat)
         scanner = PrivacyScanner()
-        plat = sys.platform
         with (
             patch.object(scanner, "check_filevault") as fv,
             patch.object(scanner, "check_luks") as luks,

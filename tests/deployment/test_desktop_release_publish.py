@@ -3,6 +3,7 @@
 import json
 import os
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -107,6 +108,12 @@ def test_download_aliases_copy_the_verified_versioned_files(tmp_path):
         "    sys.exit(2)\n"
     )
     gh.chmod(0o755)
+    # "python3" on PATH may be missing or the Windows Store stub: pin this one.
+    python3 = tmp_path / "python3"
+    python3.write_text(
+        f'#!/bin/sh\nexec "{Path(sys.executable).as_posix()}" "$@"\n', newline="\n"
+    )
+    python3.chmod(0o755)
     log = tmp_path / "uploads.jsonl"
     result = subprocess.run(
         ["bash", "-e", "-o", "pipefail", "-c", script],

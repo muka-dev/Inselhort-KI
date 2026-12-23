@@ -560,9 +560,7 @@ def create_app(
         try:
             from openjarvis.server.auth_middleware import AuthMiddleware
 
-            app.add_middleware(
-                AuthMiddleware, api_key=api_key, sessions=login_sessions
-            )
+            app.add_middleware(AuthMiddleware, api_key=api_key, sessions=login_sessions)
         except Exception as exc:
             if login_sessions is not None:
                 # Login ohne Schutzschicht wäre offen: lieber nicht starten.

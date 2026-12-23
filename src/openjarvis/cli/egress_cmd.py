@@ -23,8 +23,13 @@ def egress() -> None:
 
 @egress.command()
 @click.argument("host")
-@click.option("--hours", type=float, default=1.0, show_default=True,
-              help=f"Dauer der Freigabe (höchstens {eg.MAX_HOURS}).")
+@click.option(
+    "--hours",
+    type=float,
+    default=1.0,
+    show_default=True,
+    help=f"Dauer der Freigabe (höchstens {eg.MAX_HOURS}).",
+)
 def allow(host: str, hours: float) -> None:
     """Erlaubt Verkehr zu genau diesem Host (kein Platzhalter, keine Subdomain)."""
     click.echo(

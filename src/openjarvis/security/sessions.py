@@ -154,9 +154,7 @@ class LoginThrottle:
         now = self._now(now)
         with self._lock:
             if len(self._state) >= _MAX_THROTTLE_ENTRIES:
-                self._state = {
-                    k: v for k, v in self._state.items() if v["until"] > now
-                }
+                self._state = {k: v for k, v in self._state.items() if v["until"] > now}
             s = self._state.setdefault(username, {"count": 0, "until": 0.0})
             if s["until"] <= now and s["until"] != 0.0:
                 s["count"], s["until"] = 0, 0.0

@@ -679,7 +679,9 @@ def _fake_clock(monkeypatch):
         dl,
         "time",
         types.SimpleNamespace(
-            monotonic=lambda: t[0], time=lambda: t[0], sleep=sleep,
+            monotonic=lambda: t[0],
+            time=lambda: t[0],
+            sleep=sleep,
             strftime=__import__("time").strftime,
         ),
     )
@@ -719,6 +721,7 @@ def test_real_contention_still_retries(box: Path) -> None:
 
     order: list[str] = []
     with dl._state_lock(box):
+
         def other():
             with dl._state_lock(box):
                 order.append("zweiter")

@@ -60,9 +60,7 @@ def test_windows_access_denied_falls_back_to_powershell():
 
 
 def test_windows_both_fail_returns_none():
-    r = _runner(
-        {"manage-bde": OSError("x"), "powershell": OSError("y")}
-    )
+    r = _runner({"manage-bde": OSError("x"), "powershell": OSError("y")})
     assert disk_encrypted("win32", r) is None
 
 

@@ -18,6 +18,18 @@ from openjarvis.cli.model import model
 model_module = importlib.import_module("openjarvis.cli.model")
 
 
+@pytest.fixture
+def symlinks(tmp_path: Path) -> None:
+    """Skip where the account may not create symlinks (Windows without the right)."""
+    try:
+        (tmp_path / "symlink-probe").symlink_to(tmp_path, target_is_directory=True)
+    except OSError as exc:
+        if getattr(exc, "winerror", None) != 1314:  # ERROR_PRIVILEGE_NOT_HELD
+            raise
+        pytest.skip("creating symlinks needs Developer Mode or admin on Windows")
+    (tmp_path / "symlink-probe").unlink()
+
+
 class TestModelConvert:
     """Tests for the convert command."""
 
@@ -190,6 +202,8 @@ class TestModelConvert:
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """llamacpp + --quantize shells the converter and the quantizer."""
+        # Keep rich from wrapping the hint: tmp paths differ in length per OS.
+        monkeypatch.setenv("COLUMNS", "1000")
         # Create a fake output directory
         output_dir = tmp_path / "some--repo-q4_k_m"
         output_dir.mkdir(parents=True)
@@ -470,6 +484,7 @@ class TestModelConvert:
         assert staged.joinpath("new.bin").read_bytes() == b"new"
         assert list(tmp_path.glob(".model.backup-*")) == []
 
+    @pytest.mark.usefixtures("symlinks")
     def test_force_replaces_symlink_without_touching_target(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -518,6 +533,7 @@ class TestModelConvert:
         assert (output_dir / "config.json").is_file()
         assert sentinel.read_text(encoding="utf-8") == "keep"
 
+    @pytest.mark.usefixtures("symlinks")
     def test_convert_refuses_empty_directory_symlink_without_force(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:

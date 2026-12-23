@@ -6,6 +6,7 @@ import logging
 import os
 import signal
 import subprocess
+import sys
 from dataclasses import dataclass
 from typing import Dict, List, Optional
 
@@ -61,6 +62,9 @@ def build_safe_env(
 
 def kill_process_tree(pid: int) -> None:
     """Kill a process and all its children (best effort)."""
+    if sys.platform == "win32":
+        _kill_process_tree_windows(pid)
+        return
     try:
         os.killpg(os.getpgid(pid), signal.SIGTERM)
     except (OSError, ProcessLookupError) as exc:
@@ -69,6 +73,21 @@ def kill_process_tree(pid: int) -> None:
         os.kill(pid, signal.SIGKILL)
     except (OSError, ProcessLookupError) as exc:
         logger.debug("Failed to kill process %d: %s", pid, exc)
+
+
+def _kill_process_tree_windows(pid: int) -> None:
+    """Windows has no process-group signals: let taskkill walk the tree."""
+    system_root = os.environ.get("SystemRoot", r"C:\Windows")
+    taskkill = os.path.join(system_root, "System32", "taskkill.exe")
+    try:
+        subprocess.run(
+            [taskkill, "/F", "/T", "/PID", str(pid)],
+            capture_output=True,
+            timeout=10,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        logger.debug("Failed to kill process tree %d: %s", pid, exc)
 
 
 def run_sandboxed(
@@ -91,6 +110,12 @@ def run_sandboxed(
     env = build_safe_env(passthrough=env_passthrough, extra=env_extra)
     cwd = working_dir if working_dir and os.path.isdir(working_dir) else None
 
+    # New process group, so a timeout can take the whole tree down.
+    if sys.platform == "win32":
+        group_options = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
+    else:
+        group_options = {"preexec_fn": os.setsid}
+
     result = SandboxResult()
     try:
         proc = subprocess.Popen(
@@ -102,7 +127,7 @@ def run_sandboxed(
             text=True,
             env=env,
             cwd=cwd,
-            preexec_fn=os.setsid,  # New process group
+            **group_options,
         )
         try:
             stdout, stderr = proc.communicate(timeout=timeout)

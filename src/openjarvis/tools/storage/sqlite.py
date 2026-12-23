@@ -49,9 +49,7 @@ class _PySQLiteImpl:
         self._conn = sqlite3.connect(path, timeout=10, check_same_thread=False)
         if not _check_fts5(self._conn):
             self._conn.close()
-            raise MemoryBackendUnavailable(
-                "SQLite build without FTS5 support"
-            )
+            raise MemoryBackendUnavailable("SQLite build without FTS5 support")
         if path != ":memory:":
             try:
                 self._conn.execute("PRAGMA journal_mode=WAL").fetchone()
@@ -76,8 +74,7 @@ class _PySQLiteImpl:
     def _insert(self, content: str, source: str, meta_json: Optional[str]) -> str:
         doc_id = str(uuid.uuid4())
         cur = self._conn.execute(
-            "INSERT INTO documents (id, content, source, metadata) "
-            "VALUES (?, ?, ?, ?)",
+            "INSERT INTO documents (id, content, source, metadata) VALUES (?, ?, ?, ?)",
             (doc_id, content, source, meta_json or "{}"),
         )
         self._conn.execute(
@@ -134,9 +131,12 @@ class _PySQLiteImpl:
                 "(SELECT rowid FROM documents WHERE id = ?)",
                 (doc_id,),
             )
-            return self._conn.execute(
-                "DELETE FROM documents WHERE id = ?", (doc_id,)
-            ).rowcount > 0
+            return (
+                self._conn.execute(
+                    "DELETE FROM documents WHERE id = ?", (doc_id,)
+                ).rowcount
+                > 0
+            )
 
     def clear(self) -> None:
         with self._lock, self._conn:

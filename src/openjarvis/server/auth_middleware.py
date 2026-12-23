@@ -178,9 +178,7 @@ def generate_api_key() -> str:
     return f"oj_sk_{secrets.token_urlsafe(32)}"
 
 
-def check_bind_safety(
-    host: str, *, api_key: str, login_enabled: bool = False
-) -> None:
+def check_bind_safety(host: str, *, api_key: str, login_enabled: bool = False) -> None:
     """Refuse to bind non-loopback without an API key or an enabled login.
 
     Raises ``SystemExit`` if *host* is not a loopback address and

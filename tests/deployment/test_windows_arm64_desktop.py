@@ -102,6 +102,14 @@ def test_rejects_arm64_archive_without_inference_runtime(sidecar_download):
 def test_stages_arm64_runtime_without_unzip(sidecar_download, tmp_path):
     script, _, env = sidecar_download
     stubs = tmp_path / "stubs"
+    stubs.mkdir(exist_ok=True)
+    try:
+        (stubs / "probe").symlink_to(tmp_path)
+    except OSError as exc:
+        if getattr(exc, "winerror", None) != 1314:  # ERROR_PRIVILEGE_NOT_HELD
+            raise
+        pytest.skip("creating symlinks needs Developer Mode or admin on Windows")
+    (stubs / "probe").unlink()
     for tool in (
         "bash",
         "basename",

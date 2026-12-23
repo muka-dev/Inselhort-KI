@@ -138,9 +138,7 @@ def check_password(username: str, password: str) -> bool:
     try:
         salt = base64.b64decode(entry["salt"]) if entry else b"\0" * 16
         expected = base64.b64decode(entry["hash"]) if entry else b"\0" * 32
-        params = (
-            {k: int(entry[k]) for k in ("n", "r", "p")} if entry else dict(_SCRYPT)
-        )
+        params = {k: int(entry[k]) for k in ("n", "r", "p")} if entry else dict(_SCRYPT)
     except (KeyError, TypeError, ValueError):
         entry, salt, expected, params = None, b"\0" * 16, b"\0" * 32, dict(_SCRYPT)
     # Ungültige Eingabe rechnet trotzdem einen Hash (gleiche Zeit).
