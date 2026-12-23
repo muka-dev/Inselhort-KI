@@ -4,14 +4,26 @@ from __future__ import annotations
 
 import os
 import shlex
+import subprocess
+import sys
 import tempfile
+import time
 
-from openjarvis.core import get_python_executable
 from openjarvis.security.subprocess_sandbox import (
     build_safe_env,
     kill_process_tree,
     run_sandboxed,
 )
+
+
+def _python(code: str) -> str:
+    """Shell command running *code*; /bin/sh and cmd.exe quote differently."""
+    # sys.executable: PATH may resolve "python3" to the Windows Store stub.
+    argv = [sys.executable, "-c", code]
+    if os.name == "nt":
+        return subprocess.list2cmdline(argv)
+    return shlex.join(argv)
+
 
 # ---------------------------------------------------------------------------
 # build_safe_env tests
@@ -73,25 +85,49 @@ class TestRunSandboxed:
         assert not result.killed
 
     def test_timeout_kills_process(self) -> None:
-        result = run_sandboxed("sleep 60", timeout=1.0)
+        result = run_sandboxed(_python("import time; time.sleep(60)"), timeout=1.0)
         assert result.timed_out
         assert result.killed
         assert result.returncode == -1
 
+    def test_timeout_kills_child_processes(self, tmp_path) -> None:
+        marker = tmp_path / "survived"
+        child = tmp_path / "child.py"
+        child.write_text(
+            "import pathlib, sys, time\n"
+            "time.sleep(4)\n"
+            "pathlib.Path(sys.argv[1]).touch()\n"
+        )
+        code = (
+            "import subprocess, sys, time; "
+            f"subprocess.Popen([sys.executable, {str(child)!r}, {str(marker)!r}]); "
+            "time.sleep(60)"
+        )
+        result = run_sandboxed(_python(code), timeout=2.0)
+        assert result.timed_out
+        time.sleep(5)
+        assert not marker.exists()
+
     def test_working_dir(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
-            result = run_sandboxed("pwd", working_dir=tmpdir, timeout=10.0)
+            result = run_sandboxed(
+                _python("import os; print(os.getcwd())"),
+                working_dir=tmpdir,
+                timeout=10.0,
+            )
             assert result.returncode == 0
-            assert tmpdir in result.stdout.strip()
+            # macOS and Windows may report the same directory under another name.
+            assert os.path.samefile(result.stdout.strip(), tmpdir)
 
     def test_env_isolation(self) -> None:
         os.environ["TEST_SECRET"] = "super_secret_value"
         try:
             result = run_sandboxed(
-                'echo "val=$TEST_SECRET"',
+                _python("import os; print('val=' + os.environ.get('TEST_SECRET', ''))"),
                 timeout=10.0,
             )
             assert result.returncode == 0
+            assert "val=" in result.stdout
             assert "super_secret_value" not in result.stdout
         finally:
             del os.environ["TEST_SECRET"]
@@ -99,7 +135,7 @@ class TestRunSandboxed:
     def test_output_truncation(self) -> None:
         # Generate output larger than max_output_bytes
         result = run_sandboxed(
-            f"{shlex.quote(get_python_executable())} -c \"print('A' * 200)\"",
+            _python("print('A' * 200)"),
             timeout=10.0,
             max_output_bytes=50,
         )
