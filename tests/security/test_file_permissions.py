@@ -7,10 +7,21 @@ import stat
 import tempfile
 from pathlib import Path
 
+import pytest
+
+posix_modes = pytest.mark.skipif(
+    os.name == "nt",
+    reason=(
+        "Windows has no POSIX mode bits: os.chmod only toggles read-only, and "
+        "file_utils sets no owner-only ACL (open product gap)."
+    ),
+)
+
 
 class TestSecureMkdir:
     """secure_mkdir should create directories with 0o700."""
 
+    @posix_modes
     def test_creates_directory_with_700(self) -> None:
         from openjarvis.security.file_utils import secure_mkdir
 
@@ -29,6 +40,7 @@ class TestSecureMkdir:
             result = secure_mkdir(target)
             assert result.is_dir()
 
+    @posix_modes
     def test_existing_directory_gets_permission_fix(self) -> None:
         from openjarvis.security.file_utils import secure_mkdir
 
@@ -43,6 +55,7 @@ class TestSecureMkdir:
 class TestSecureCreate:
     """secure_create should create files with 0o600."""
 
+    @posix_modes
     def test_creates_file_with_600(self) -> None:
         from openjarvis.security.file_utils import secure_create
 
@@ -53,6 +66,7 @@ class TestSecureCreate:
             mode = stat.S_IMODE(os.stat(target).st_mode)
             assert mode == 0o600
 
+    @posix_modes
     def test_existing_file_gets_permission_fix(self) -> None:
         from openjarvis.security.file_utils import secure_create
 
@@ -64,6 +78,7 @@ class TestSecureCreate:
             mode = stat.S_IMODE(os.stat(target).st_mode)
             assert mode == 0o600
 
+    @posix_modes
     def test_creates_parent_directory_with_700(self) -> None:
         from openjarvis.security.file_utils import secure_create
 
