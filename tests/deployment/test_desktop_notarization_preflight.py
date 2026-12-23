@@ -55,7 +55,7 @@ def test_preflight_handles_notarytool_exit_status(
             "EXIT_CODE": str(exit_code),
         },
         capture_output=True,
-        text=True,
+        encoding="utf-8",
         check=False,
     )
 
