@@ -92,7 +92,12 @@ def get_python_executable() -> str:
     (:func:`shlex.quote`) before being interpolated into a ``shell=True``
     command string — paths on Windows often contain spaces.
     """
-    return shutil.which("python3") or shutil.which("python") or "python3"
+    found = [path for path in map(shutil.which, ("python3", "python")) if path]
+    # Windows puts "app execution alias" stubs under WindowsApps that only print
+    # "Python was not found". Prefer a real interpreter; a Store-installed
+    # Python lives there too, so keep the alias as the fallback.
+    real = [p for p in found if "\\windowsapps\\" not in p.lower()]
+    return (real or found or ["python3"])[0]
 
 
 def open_browser(url: str) -> None:
