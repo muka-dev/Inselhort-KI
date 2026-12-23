@@ -106,7 +106,8 @@ def build_model_options(
             "desc": "European alternative, lean and fast.",
         },
     ]
-    # Bereits lokal installierte Qwen-/Mistral-Modelle anbieten, damit kein Download nötig ist.
+    # Bereits lokal installierte Qwen-/Mistral-Modelle anbieten,
+    # damit kein Download nötig ist.
     listed = {o["id"] for o in options}
     for name in installed:
         low = name.lower()
@@ -156,7 +157,7 @@ def _ollama_host(request: Request) -> str:
 
 
 def _scan_ollama_dir(models_dir: Path) -> Dict[str, Any]:
-    """Liest Ollama-Manifeste eines Modellordners: vollständige Modelle und verwaiste Blobs."""
+    """Liest Ollama-Manifeste: vollständige Modelle und verwaiste Blobs."""
     import os
 
     manifests = models_dir / "manifests"
@@ -217,7 +218,7 @@ def scan_local_models() -> List[Dict[str, Any]]:
 
 
 def _inference_setup_done() -> bool:
-    """Setup gilt als erledigt, wenn die Desktop-Startkonfiguration ein bestätigtes Modell enthält.
+    """Erledigt, wenn die Desktop-Startkonfiguration ein bestätigtes Modell enthält.
 
     ``inference.json`` ist die Quelle der Wahrheit für den Desktop-Start (lib.rs);
     der Marker allein greift nicht, wenn der Assistent vor dem letzten Klick abbricht.
@@ -227,7 +228,11 @@ def _inference_setup_done() -> bool:
         cfg = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return False
-    return cfg.get("kind") == "ollama" and cfg.get("confirmed") is True and bool(cfg.get("model"))
+    return (
+        cfg.get("kind") == "ollama"
+        and cfg.get("confirmed") is True
+        and bool(cfg.get("model"))
+    )
 
 
 @router.get("/state")

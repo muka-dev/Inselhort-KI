@@ -1,4 +1,4 @@
-"""Beta-Sperre: Downloads nur mit Freigabe, Modelle nicht löschbar, Setup-Status aus inference.json."""
+"""Beta-Sperre: Download nur mit Freigabe, kein Löschen, inference.json zählt."""
 
 import asyncio
 import json
