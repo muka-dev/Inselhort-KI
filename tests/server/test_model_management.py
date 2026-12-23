@@ -114,10 +114,23 @@ class TestModelPull:
         assert resp.status_code == 400
         assert "model" in resp.json()["detail"].lower()
 
+    @pytest.mark.parametrize("confirmed", [None, False, "true", 1])
+    def test_pull_requires_explicit_confirmation(self, confirmed):
+        client = TestClient(_app(_make_ollama_engine(), engine_name="ollama"))
+        body = {"model": "qwen3.5:4b"}
+        if confirmed is not None:
+            body["confirmed"] = confirmed
+
+        with patch("httpx.AsyncClient") as MockClient:
+            resp = client.post("/v1/models/pull", json=body)
+
+        assert resp.status_code == 403
+        MockClient.assert_not_called()
+
     def test_pull_rejects_non_ollama_engine(self):
         engine = _make_engine(engine_id="vllm")
         client = TestClient(_app(engine, engine_name="vllm"))
-        resp = client.post("/v1/models/pull", json={"model": "foo"})
+        resp = client.post("/v1/models/pull", json={"model": "foo", "confirmed": True})
         assert resp.status_code == 501
 
     def test_pull_success(self):
@@ -132,7 +145,9 @@ class TestModelPull:
             instance = MockClient.return_value.__aenter__.return_value
             instance.post = AsyncMock(return_value=mock_resp)
 
-            resp = client.post("/v1/models/pull", json={"model": "qwen3.5:4b"})
+            resp = client.post(
+                "/v1/models/pull", json={"model": "qwen3.5:4b", "confirmed": True}
+            )
 
         assert resp.status_code == 200
         data = resp.json()
@@ -153,7 +168,9 @@ class TestModelPull:
             instance = MockClient.return_value.__aenter__.return_value
             instance.post = AsyncMock(side_effect=httpx.ConnectError("refused"))
 
-            resp = client.post("/v1/models/pull", json={"model": "foo"})
+            resp = client.post(
+                "/v1/models/pull", json={"model": "foo", "confirmed": True}
+            )
 
         assert resp.status_code == 502
 
@@ -179,7 +196,9 @@ class TestModelPull:
             instance = MockClient.return_value.__aenter__.return_value
             instance.post = AsyncMock(return_value=mock_resp)
 
-            resp = client.post("/v1/models/pull", json={"model": "qwen3.5:2b"})
+            resp = client.post(
+                "/v1/models/pull", json={"model": "qwen3.5:2b", "confirmed": True}
+            )
 
         assert resp.status_code == 200
         assert resp.json() == {"status": "ok", "model": "qwen3.5:2b"}
@@ -208,7 +227,9 @@ class TestModelPull:
             instance = MockClient.return_value.__aenter__.return_value
             instance.post = AsyncMock(return_value=mock_resp)
 
-            resp = client.post("/v1/models/pull", json={"model": "qwen3.5:2b"})
+            resp = client.post(
+                "/v1/models/pull", json={"model": "qwen3.5:2b", "confirmed": True}
+            )
 
         assert resp.status_code == 200
         MockClient.assert_called_once_with(
@@ -223,7 +244,9 @@ class TestModelPull:
         multi = MultiEngine([("vllm", vllm), ("nim", nim)])
         client = TestClient(_app(multi, engine_name="multi"))
 
-        resp = client.post("/v1/models/pull", json={"model": "qwen3.5:2b"})
+        resp = client.post(
+            "/v1/models/pull", json={"model": "qwen3.5:2b", "confirmed": True}
+        )
         assert resp.status_code == 501
 
 
@@ -233,37 +256,28 @@ class TestModelPull:
 
 
 class TestModelDelete:
-    def test_delete_rejects_non_ollama(self):
+    """Deletion is disabled in the beta: no engine setup may reach Ollama."""
+
+    @staticmethod
+    def _assert_blocked(client, model):
+        with patch("httpx.AsyncClient") as MockClient:
+            resp = client.delete(f"/v1/models/{model}")
+
+        assert resp.status_code == 403
+        assert "disabled" in resp.json()["detail"]
+        MockClient.assert_not_called()
+
+    def test_delete_blocked_for_non_ollama(self):
         engine = _make_engine(engine_id="vllm")
         client = TestClient(_app(engine, engine_name="vllm"))
-        resp = client.delete("/v1/models/test-model")
-        assert resp.status_code == 501
+        self._assert_blocked(client, "test-model")
 
-    def test_delete_success(self):
+    def test_delete_blocked_for_ollama(self):
         engine = _make_ollama_engine()
         client = TestClient(_app(engine, engine_name="ollama"))
+        self._assert_blocked(client, "qwen3:0.6b")
 
-        mock_resp = MagicMock()
-        mock_resp.status_code = 200
-        mock_resp.raise_for_status = MagicMock()
-
-        with patch("httpx.AsyncClient") as MockClient:
-            instance = MockClient.return_value.__aenter__.return_value
-            instance.request = AsyncMock(return_value=mock_resp)
-
-            resp = client.delete("/v1/models/qwen3:0.6b")
-
-        assert resp.status_code == 200
-        data = resp.json()
-        assert data["status"] == "deleted"
-        assert data["model"] == "qwen3:0.6b"
-        instance.request.assert_awaited_once_with(
-            "DELETE",
-            "/api/delete",
-            json={"name": "qwen3:0.6b"},
-        )
-
-    def test_delete_unwraps_multi_engine_and_wrappers(self):
+    def test_delete_blocked_through_multi_engine_and_wrappers(self):
         from openjarvis.core.events import EventBus
         from openjarvis.engine.multi import MultiEngine
         from openjarvis.security.guardrails import GuardrailsEngine
@@ -276,38 +290,16 @@ class TestModelDelete:
         multi = MultiEngine([("ollama", InstrumentedEngine(ollama, bus)), ("nim", nim)])
         wrapped = GuardrailsEngine(InstrumentedEngine(multi, bus))
         client = TestClient(_app(wrapped, engine_name="multi"))
+        self._assert_blocked(client, "qwen3:0.6b")
 
-        mock_resp = MagicMock()
-        mock_resp.status_code = 200
-        mock_resp.raise_for_status = MagicMock()
-
-        with patch("httpx.AsyncClient") as MockClient:
-            instance = MockClient.return_value.__aenter__.return_value
-            instance.request = AsyncMock(return_value=mock_resp)
-
-            resp = client.delete("/v1/models/qwen3:0.6b")
-
-        assert resp.status_code == 200
-        assert resp.json() == {"status": "deleted", "model": "qwen3:0.6b"}
-        MockClient.assert_called_once_with(
-            base_url="http://127.0.0.1:11435", timeout=30.0
-        )
-        instance.request.assert_awaited_once_with(
-            "DELETE",
-            "/api/delete",
-            json={"name": "qwen3:0.6b"},
-        )
-
-    def test_delete_rejects_multi_engine_without_ollama(self):
+    def test_delete_blocked_for_multi_engine_without_ollama(self):
         from openjarvis.engine.multi import MultiEngine
 
         vllm = _make_engine(engine_id="vllm", models=["llama"])
         nim = _make_engine(engine_id="nim", models=["meta/llama"])
         multi = MultiEngine([("vllm", vllm), ("nim", nim)])
         client = TestClient(_app(multi, engine_name="multi"))
-
-        resp = client.delete("/v1/models/qwen3:0.6b")
-        assert resp.status_code == 501
+        self._assert_blocked(client, "qwen3:0.6b")
 
 
 # ---------------------------------------------------------------------------
