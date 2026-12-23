@@ -807,9 +807,7 @@ def _run(
 
     from openjarvis.server.auth_middleware import check_bind_safety
 
-    _login_on = bool(
-        getattr(getattr(config.security, "login", None), "enabled", False)
-    )
+    _login_on = bool(getattr(getattr(config.security, "login", None), "enabled", False))
     check_bind_safety(bind_host, api_key=api_key, login_enabled=_login_on)
     if _login_on:
         from openjarvis.security import accounts as _accounts

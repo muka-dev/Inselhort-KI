@@ -540,9 +540,7 @@ class OllamaEngine(AsyncHTTPEngineMixin, InferenceEngine):
         # remote_host and need an Ollama account. Listing them as installed
         # models makes them fail with 401, so they are not local models.
         return [
-            m["name"]
-            for m in data.get("models", [])
-            if not _is_ollama_cloud_tag(m)
+            m["name"] for m in data.get("models", []) if not _is_ollama_cloud_tag(m)
         ]
 
     def health(self) -> bool:
@@ -565,7 +563,5 @@ def _is_ollama_cloud_tag(entry: dict) -> bool:
     """True for an Ollama /api/tags entry that proxies to Ollama's cloud."""
     name = str(entry.get("name", ""))
     return bool(
-        entry.get("remote_model")
-        or entry.get("remote_host")
-        or name.endswith("-cloud")
+        entry.get("remote_model") or entry.get("remote_host") or name.endswith("-cloud")
     )

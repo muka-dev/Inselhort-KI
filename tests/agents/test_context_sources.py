@@ -130,9 +130,10 @@ def test_german_text_unchanged_and_nfd_composed():
     from openjarvis.tools.storage.context import format_context
 
     benign = "Größe ß äöüÄÖÜ [Anhang 1] (vgl. [2]) Straße „Zitat“"
-    assert format_context(
-        [RetrievalResult(content=benign, score=1.0, source="e.md")]
-    ) == "[Source: e.md] " + benign
+    assert (
+        format_context([RetrievalResult(content=benign, score=1.0, source="e.md")])
+        == "[Source: e.md] " + benign
+    )
     nfd = format_context(
         [RetrievalResult(content="u\u0308ber", score=1.0, source="e.md")]
     )

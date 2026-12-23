@@ -346,8 +346,9 @@ def test_asyncio_udp_blocked(home):
         asyncio.run(main())
     except egress.EgressBlocked:
         pass
-    assert any(r["host"] == "203.0.113.5" and r["allowed"] is False
-               for r in egress.read_log())
+    assert any(
+        r["host"] == "203.0.113.5" and r["allowed"] is False for r in egress.read_log()
+    )
 
 
 def test_cdn_ip_reresolved_and_remac(home, monkeypatch):
@@ -385,12 +386,23 @@ def test_cdn_ip_reresolved_and_remac(home, monkeypatch):
 def test_forged_entry_ignored(home):
     _enroll()
     (home / "egress.json").write_text(
-        json.dumps({"entries": [
-            {"host": "203.0.113.5", "ips": ["203.0.113.5"],
-             "until": time.time() + 600, "mac": "00" * 32},
-            {"host": "203.0.113.6", "ips": ["203.0.113.6"],
-             "until": time.time() + 600},
-        ]}),
+        json.dumps(
+            {
+                "entries": [
+                    {
+                        "host": "203.0.113.5",
+                        "ips": ["203.0.113.5"],
+                        "until": time.time() + 600,
+                        "mac": "00" * 32,
+                    },
+                    {
+                        "host": "203.0.113.6",
+                        "ips": ["203.0.113.6"],
+                        "until": time.time() + 600,
+                    },
+                ]
+            }
+        ),
         encoding="utf-8",
     )
     assert egress.status()["allowed"] == []
@@ -404,8 +416,18 @@ def test_forged_entry_ignored(home):
 
 def test_entry_without_2fa_secret_ignored(home):
     (home / "egress.json").write_text(
-        json.dumps({"entries": [{"host": "203.0.113.5", "ips": [],
-                                 "until": time.time() + 600, "mac": "x"}]}),
+        json.dumps(
+            {
+                "entries": [
+                    {
+                        "host": "203.0.113.5",
+                        "ips": [],
+                        "until": time.time() + 600,
+                        "mac": "x",
+                    }
+                ]
+            }
+        ),
         encoding="utf-8",
     )
     assert egress.status()["allowed"] == []

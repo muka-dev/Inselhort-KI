@@ -43,14 +43,18 @@ def _windows(run: Runner) -> bool | None:
     except Exception:  # noqa: BLE001 - z. B. Zugriff verweigert (kein Admin)
         pass
     try:
-        out = run(
-            [
-                "powershell",
-                "-NoProfile",
-                "-Command",
-                f"(Get-BitLockerVolume -MountPoint {drive}).ProtectionStatus",
-            ]
-        ).strip().lower()
+        out = (
+            run(
+                [
+                    "powershell",
+                    "-NoProfile",
+                    "-Command",
+                    f"(Get-BitLockerVolume -MountPoint {drive}).ProtectionStatus",
+                ]
+            )
+            .strip()
+            .lower()
+        )
     except Exception:  # noqa: BLE001
         return None
     if out in ("on", "1"):

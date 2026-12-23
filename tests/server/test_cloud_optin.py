@@ -52,17 +52,20 @@ def test_has_cloud_key_checks_provider_key(optin_home, monkeypatch):
 
 def test_cloud_model_hidden_from_picker_when_off(optin_home, monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "test-key")
-    assert routes._is_listable_local_model(
-        _PlainEngine(), "gpt-4o", known_models=set()
-    ) is False
+    assert (
+        routes._is_listable_local_model(_PlainEngine(), "gpt-4o", known_models=set())
+        is False
+    )
 
 
 def test_cloud_model_listed_only_when_on_and_keyed(optin_home, monkeypatch):
     cloud_optin.set_cloud_enabled(True)
-    assert routes._is_listable_local_model(
-        _PlainEngine(), "gpt-4o", known_models=set()
-    ) is False  # no key yet
+    assert (
+        routes._is_listable_local_model(_PlainEngine(), "gpt-4o", known_models=set())
+        is False
+    )  # no key yet
     monkeypatch.setenv("OPENAI_API_KEY", "test-key")
-    assert routes._is_listable_local_model(
-        _PlainEngine(), "gpt-4o", known_models=set()
-    ) is True
+    assert (
+        routes._is_listable_local_model(_PlainEngine(), "gpt-4o", known_models=set())
+        is True
+    )

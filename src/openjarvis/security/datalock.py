@@ -540,8 +540,10 @@ def set_crypto_erase(
     after: int, passphrase: str, confirmation: str, *, data_dir: Path | None = None
 ) -> None:
     """Schaltet Crypto-Erase ein (3..20) oder aus (0)."""
-    if isinstance(after, bool) or not isinstance(after, int) or not (
-        after == 0 or ERASE_MIN <= after <= ERASE_MAX
+    if (
+        isinstance(after, bool)
+        or not isinstance(after, int)
+        or not (after == 0 or ERASE_MIN <= after <= ERASE_MAX)
     ):
         raise DatalockError(
             f"Der Wert muss 0 (aus) oder zwischen {ERASE_MIN} und {ERASE_MAX} liegen."
@@ -641,9 +643,7 @@ def _recover(d: Path) -> dict[str, str]:
                 names = []  # defekt: die .enc sind noch da, unten aufräumen
             _finish_unlock(d, names)
         except OSError as exc:
-            raise LockIncomplete(
-                0, {UNLOCK_JOURNAL: exc.strerror or str(exc)}
-            ) from exc
+            raise LockIncomplete(0, {UNLOCK_JOURNAL: exc.strerror or str(exc)}) from exc
     for e in list(scan(d)):
         try:
             if e.kind == "enc_tmp":
@@ -818,9 +818,7 @@ HOST_MSG = (
 )
 
 
-def host_state(
-    data_dir: Path | None = None, *, fingerprint: str | None = None
-) -> str:
+def host_state(data_dir: Path | None = None, *, fingerprint: str | None = None) -> str:
     """'gebunden', 'anderer Host' oder 'ungebunden' (alte Schlüsseldatei)."""
     stored = _read_key(_dir(data_dir)).get("host_fp")
     if not isinstance(stored, str) or not stored:

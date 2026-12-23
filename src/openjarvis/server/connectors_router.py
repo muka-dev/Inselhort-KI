@@ -80,7 +80,6 @@ def _ensure_connectors_registered() -> None:
                 except Exception:
                     pass
 
-
     # inselhort: gespeicherte Ordner (je Verzeichnis eine Quelle) registrieren.
     try:
         from openjarvis.connectors.folder import register_saved_folders

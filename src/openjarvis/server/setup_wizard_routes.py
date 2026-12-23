@@ -39,10 +39,7 @@ _FRIENDLY = {
     ),
     "notfound": "This model was not found. Please choose another one.",
     "disk": "There is not enough free storage on this box.",
-    "generic": (
-        "The download was interrupted. "
-        "It will resume on the next attempt."
-    ),
+    "generic": ("The download was interrupted. It will resume on the next attempt."),
 }
 
 
@@ -115,14 +112,16 @@ def build_model_options(
             continue
         if "embed" in low:
             continue
-        options.append({
-            "id": name,
-            "family": "Qwen" if "qwen" in low else "Mistral",
-            "origin": "Already on this box",
-            "recommended": False,
-            "size_gb": 0.0,
-            "desc": "Already on this box. No download needed.",
-        })
+        options.append(
+            {
+                "id": name,
+                "family": "Qwen" if "qwen" in low else "Mistral",
+                "origin": "Already on this box",
+                "recommended": False,
+                "size_gb": 0.0,
+                "desc": "Already on this box. No download needed.",
+            }
+        )
     for o in options:
         o["fits"] = o["size_gb"] * 1.3 <= max(usable_gb, 0.1) or usable_gb == 0
         o["installed"] = o["id"] in installed
