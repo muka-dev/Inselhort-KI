@@ -66,6 +66,13 @@ def _check_second_factor(username: str, code: str, now: float) -> bool:
     return True
 
 
+_DUMMY_SECRET = "JBSWY3DPEHPK3PXP"  # nur zum Rechnen, kein echtes Geheimnis
+
+
+def _dummy_second_factor(now: float) -> None:
+    totp.totp_now(_DUMMY_SECRET, now)
+
+
 @router.post("/auth/login")
 async def login(request: Request):
     # Ohne diese Prüfung könnte eine fremde Seite per text/plain-Formular ohne
@@ -102,6 +109,10 @@ async def login(request: Request):
         ok = await run_in_threadpool(accounts.check_password, username, password)
         if ok:
             ok = await run_in_threadpool(_check_second_factor, username, code, now)
+        else:
+            # Gleiche Rechenarbeit wie bei richtigem Passwort, sonst verrät die
+            # Antwortzeit, ob das Passwort stimmte.
+            await run_in_threadpool(_dummy_second_factor, now)
     if not ok:
         return _fail()
 

@@ -141,6 +141,30 @@ def test_session_garbage_tokens(tok):
     assert not SessionStore().valid(tok, now=0)
 
 
+def test_throttle_forgets_failures_older_than_window():
+    t = LoginThrottle()
+    for _ in range(4):
+        t.fail("anna", now=0)
+    t.fail("anna", now=1000)  # über 15 Minuten später: der alte Stand zählt nicht
+    assert t.locked_for("anna", now=1000) == 0
+
+
+def test_throttle_still_locks_within_window():
+    t = LoginThrottle()
+    for i in range(5):
+        t.fail("anna", now=i * 10)
+    assert t.locked_for("anna", now=50) > 0
+
+
+def test_corrupt_accounts_file_is_never_overwritten(_home):
+    path = _home / "accounts.json"
+    path.write_text("{kaputt", encoding="utf-8")
+    with pytest.raises(accounts.AccountError, match="beschädigt"):
+        accounts.set_password("bert", PW)
+    assert path.read_text(encoding="utf-8") == "{kaputt"
+    assert accounts.check_password("bert", PW) is False
+
+
 def test_throttle_locks_after_five():
     t = LoginThrottle()
     for _ in range(4):

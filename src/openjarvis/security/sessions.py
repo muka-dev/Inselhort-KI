@@ -16,6 +16,8 @@ SESSION_HOURS = 8
 IDLE_MINUTES = 30
 MAX_FAILURES = 5
 LOCKOUT_SECONDS = 300
+# Fehlversuche verfallen, wenn länger als so viele Sekunden keiner mehr kam.
+FAILURE_WINDOW_SECONDS = 900
 _MAX_THROTTLE_ENTRIES = 10_000
 
 
@@ -155,9 +157,14 @@ class LoginThrottle:
         with self._lock:
             if len(self._state) >= _MAX_THROTTLE_ENTRIES:
                 self._state = {k: v for k, v in self._state.items() if v["until"] > now}
-            s = self._state.setdefault(username, {"count": 0, "until": 0.0})
+            s = self._state.setdefault(
+                username, {"count": 0, "until": 0.0, "last": 0.0}
+            )
             if s["until"] <= now and s["until"] != 0.0:
                 s["count"], s["until"] = 0, 0.0
+            if now - s.get("last", 0.0) > FAILURE_WINDOW_SECONDS:
+                s["count"] = 0  # alte Fehlversuche zählen nicht mehr mit
+            s["last"] = now
             s["count"] += 1
             if s["count"] >= self.max_failures:
                 s["count"] = 0

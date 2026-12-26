@@ -58,13 +58,27 @@ def _hash(password: bytes, salt: bytes, n: int, r: int, p: int) -> bytes:
     return hashlib.scrypt(password, salt=salt, n=n, r=r, p=p, dklen=32, maxmem=_MAXMEM)
 
 
+_BROKEN_FILE_MESSAGE = (
+    "Die Konten-Datei ist beschädigt oder nicht lesbar. Es wurde nichts geändert. "
+    "Datei prüfen oder Konten neu anlegen."
+)
+
+
 def _read() -> dict[str, Any]:
+    """Konten lesen. Fehlt die Datei, gibt es keine Konten. Ist sie kaputt,
+    wirft die Funktion, damit ``set_password`` nicht alle Konten überschreibt."""
     try:
-        data = json.loads(_accounts_path().read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        raw = _accounts_path().read_text(encoding="utf-8")
+    except FileNotFoundError:
         return {"users": {}}
+    except OSError as exc:
+        raise AccountError(_BROKEN_FILE_MESSAGE) from exc
+    try:
+        data = json.loads(raw)
+    except ValueError as exc:
+        raise AccountError(_BROKEN_FILE_MESSAGE) from exc
     if not isinstance(data, dict) or not isinstance(data.get("users"), dict):
-        return {"users": {}}
+        raise AccountError(_BROKEN_FILE_MESSAGE)
     return data
 
 
@@ -134,7 +148,11 @@ def create_user(username: str, password: str) -> None:
 def check_password(username: str, password: str) -> bool:
     """Prüft das Passwort in konstanter Zeit; unbekannte Benutzer rechnen mit."""
     raw = _normalize(password)
-    entry = _read()["users"].get(username) if valid_username(username) else None
+    try:
+        users = _read()["users"]
+    except AccountError:  # kaputte Datei: wie unbekannter Benutzer behandeln
+        users = {}
+    entry = users.get(username) if valid_username(username) else None
     try:
         salt = base64.b64decode(entry["salt"]) if entry else b"\0" * 16
         expected = base64.b64decode(entry["hash"]) if entry else b"\0" * 32

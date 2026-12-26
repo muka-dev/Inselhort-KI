@@ -331,6 +331,16 @@ Ehrlich gesagt, damit Sie die Box richtig einsetzen:
 - **API-Schlüssel umgeht den Login:** Wer den Schlüssel aus `OPENJARVIS_API_KEY` kennt,
   braucht weder Passwort noch 2FA. Setzen Sie ihn auf der Box nur, wenn ein Programm ihn
   wirklich braucht.
+- **Passwortänderung wirkt auf laufende Sitzungen erst nach einem Neustart:** Sitzungen
+  liegen im Speicher des Servers. `jarvis auth-user set-password` läuft in einem eigenen
+  Prozess und kann sie nicht widerrufen. Nach einer Passwort- oder 2FA-Änderung deshalb
+  den Server neu starten.
+- **Fehlversuche verfallen nach 15 Minuten:** Wer langsam und verteilt raten will, wird
+  nicht über den Zähler gesperrt. Die Sperre pro Benutzer nach fünf Fehlversuchen
+  (300 Sekunden) bleibt, sie trifft auch einen echten Benutzer, dessen Konto geraten wird.
+- **Hinter einem Reverse-Proxy** muss der Proxy den Host-Header unverändert weiterreichen.
+  Die Herkunftsprüfung (CSRF) vergleicht den Host-Header mit der Origin des Browsers;
+  `X-Forwarded-Host` wird bewusst nicht ausgewertet.
 - **Netzwächter nur im Server:** Er greift im Prozess `jarvis serve`. Befehle wie
   `jarvis ask` und `jarvis chat` laufen **ohne** Wächter, ebenso Programme, die der Server
   startet: MCP-Server über stdio, Kanal-Brücken (z. B. WhatsApp), die Werkzeuge für Shell
