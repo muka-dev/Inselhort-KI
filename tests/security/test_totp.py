@@ -57,6 +57,15 @@ def test_recovery_code_works_once(enrolled):
     totp.use_recovery_code(f, codes[1])
 
 
+def test_bad_recovery_codes_lock_out_valid_one(enrolled):
+    f, _, codes, _ = enrolled
+    for _ in range(5):
+        with pytest.raises(totp.TotpError):
+            totp.use_recovery_code(f, "0000000000")
+    with pytest.raises(totp.TotpError, match="Zu viele"):
+        totp.use_recovery_code(f, codes[0])
+
+
 def test_recovery_codes_not_stored_in_plaintext(enrolled):
     f, _, codes, _ = enrolled
     text = f.read_text(encoding="utf-8")

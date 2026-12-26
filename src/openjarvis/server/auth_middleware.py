@@ -35,7 +35,8 @@ def _origin_matches_host(headers) -> bool:  # noqa: ANN001
     origin = headers.get("origin")
     if origin is None:
         return True
-    host = headers.get("x-forwarded-host") or headers.get("host") or ""
+    # Nur der echte Host-Header zählt. X-Forwarded-Host ist vom Client fälschbar.
+    host = headers.get("host") or ""
     netloc = origin.split("://", 1)[-1].rstrip("/")
     return bool(host) and "://" in origin and netloc.lower() == host.lower()
 

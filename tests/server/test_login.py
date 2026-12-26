@@ -315,6 +315,20 @@ def test_csrf_foreign_origin_rejected_even_with_header(app_client):
     assert r.status_code == 200
 
 
+def test_csrf_ignores_forged_x_forwarded_host(app_client):
+    client, _, box, clock = app_client
+    login(client, box, clock)
+    r = client.post(
+        "/v1/act",
+        headers={
+            CSRF_HEADER: "1",
+            "Origin": "https://evil.example",
+            "X-Forwarded-Host": "evil.example",
+        },
+    )
+    assert r.status_code == 403
+
+
 def test_websocket_accepts_session_cookie(app_client):
     client, _, box, clock = app_client
     login(client, box, clock)
