@@ -179,7 +179,8 @@ jarvis egress allow huggingface.co --hours 1
 
 Die Box verlangt den Satz `ICH ERLAUBE DATENVERKEHR NACH DRAUSSEN` und einen aktuellen
 2FA-Code. Die Freigabe gilt für genau diesen Host (keine Subdomains) und höchstens
-24 Stunden. Weitere Befehle:
+24 Stunden. Der Wächter prüft beim Verbinden auch die aufgelösten Adressen: zeigt ein
+freigegebener Name auf ein privates Netz (z. B. 192.168.x.x), wird das blockiert. Weitere Befehle:
 
 ```bash
 jarvis egress status          # was ist gerade freigegeben
