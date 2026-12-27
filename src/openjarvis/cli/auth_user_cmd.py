@@ -26,8 +26,7 @@ def auth_user() -> None:
 def create(username: str) -> None:
     """Legt einen neuen Benutzer an."""
     try:
-        if not accounts.valid_username(username):
-            accounts.set_password(username, "x")  # löst die Namensmeldung aus
+        accounts.check_username(username)
         if accounts.user_exists(username):
             raise accounts.AccountError(
                 "Dieser Benutzer existiert schon. Passwort ändern: set-password."
@@ -49,10 +48,7 @@ def set_password(username: str) -> None:
         accounts.set_password(username, _ask_password())
     except accounts.AccountError as exc:
         raise click.ClickException(str(exc)) from exc
-    click.echo(
-        "Passwort geändert. Bereits angemeldete Sitzungen laufen bis zum Ablauf "
-        "weiter; zum sofortigen Beenden den Server neu starten."
-    )
+    click.echo("Passwort geändert. Angemeldete Sitzungen dieses Kontos sind beendet.")
 
 
 @auth_user.command("setup-2fa")
@@ -75,7 +71,10 @@ def setup_2fa(username: str) -> None:
         recovery = totp.confirm_setup(state, code)
     except totp.TotpError as exc:
         raise click.ClickException(str(exc)) from exc
-    click.echo("2FA ist eingerichtet.\n")
+    accounts.revoke_sessions(username)
+    click.echo(
+        "2FA ist eingerichtet. Angemeldete Sitzungen dieses Kontos sind beendet.\n"
+    )
     click.echo("Wiederherstellungscodes (jeder nur einmal verwendbar):")
     click.echo("Bitte jetzt sicher aufschreiben. Sie werden nie wieder angezeigt.\n")
     for item in recovery:

@@ -99,11 +99,15 @@ def _write(data: dict[str, Any]) -> None:
         tmp.unlink(missing_ok=True)
 
 
+def has_users() -> bool:
+    return bool(_read()["users"])
+
+
 def user_exists(username: str) -> bool:
     return valid_username(username) and username in _read()["users"]
 
 
-def _check_username(username: str) -> None:
+def check_username(username: str) -> None:
     if not valid_username(username):
         raise AccountError(
             "Ungültiger Benutzername. Erlaubt sind 1 bis 32 Zeichen: "
@@ -113,7 +117,7 @@ def _check_username(username: str) -> None:
 
 def set_password(username: str, password: str) -> None:
     """Passwort setzen oder ändern (legt das Konto bei Bedarf an)."""
-    _check_username(username)
+    check_username(username)
     raw = _normalize(password)
     if raw is None:
         raise AccountError(
@@ -127,17 +131,45 @@ def set_password(username: str, password: str) -> None:
     digest = _hash(raw, salt, **_SCRYPT)
     with _LOCK:
         data = _read()
+        prev = data["users"].get(username, {})
         data["users"][username] = {
             "salt": base64.b64encode(salt).decode("ascii"),
             "hash": base64.b64encode(digest).decode("ascii"),
             **_SCRYPT,
+            # Neue Passwörter beenden alle bisherigen Sitzungen dieses Kontos.
+            "session_epoch": _epoch_of(prev) + 1,
         }
         _write(data)
 
 
+def _epoch_of(entry: object) -> int:
+    value = entry.get("session_epoch", 0) if isinstance(entry, dict) else 0
+    return value if isinstance(value, int) and value >= 0 else 0
+
+
+def session_epoch(username: str) -> int | None:
+    """Sitzungs-Epoche eines Kontos. Steigt bei jeder Passwort- oder 2FA-Änderung
+    und gilt prozessübergreifend (CLI und Server lesen dieselbe Datei).
+    Ist die Konten-Datei kaputt, ``None``: dann gilt keine Sitzung."""
+    try:
+        return _epoch_of(_read()["users"].get(username))
+    except AccountError:
+        return None
+
+
+def revoke_sessions(username: str) -> None:
+    """Beendet alle laufenden Sitzungen des Kontos (z. B. nach 2FA-Einrichtung)."""
+    with _LOCK:
+        data = _read()
+        entry = data["users"].get(username)
+        if isinstance(entry, dict):
+            entry["session_epoch"] = _epoch_of(entry) + 1
+            _write(data)
+
+
 def create_user(username: str, password: str) -> None:
     """Neues Konto; lehnt ab, wenn es den Benutzer schon gibt."""
-    _check_username(username)
+    check_username(username)
     if user_exists(username):
         raise AccountError(
             "Dieser Benutzer existiert schon. Passwort ändern: set-password."

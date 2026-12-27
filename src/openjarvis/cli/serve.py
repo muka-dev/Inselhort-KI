@@ -812,7 +812,7 @@ def _run(
     if _login_on:
         from openjarvis.security import accounts as _accounts
 
-        if not _accounts._read()["users"]:
+        if not _accounts.has_users():
             console.print(
                 "[yellow]Login ist aktiv, aber es gibt noch keinen Benutzer. "
                 "Anlegen: jarvis auth-user create <name>[/yellow]"

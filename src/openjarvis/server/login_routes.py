@@ -175,6 +175,7 @@ def install_login(
         session_seconds=float(session_hours) * 3600,
         idle_seconds=float(idle_minutes) * 60,
         clock=clock,
+        epoch=accounts.session_epoch,
     )
     app.state.login_sessions = store
     app.state.login_throttle = LoginThrottle(clock=clock)
