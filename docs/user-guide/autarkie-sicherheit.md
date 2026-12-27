@@ -332,10 +332,10 @@ Ehrlich gesagt, damit Sie die Box richtig einsetzen:
 - **API-Schlüssel umgeht den Login:** Wer den Schlüssel aus `OPENJARVIS_API_KEY` kennt,
   braucht weder Passwort noch 2FA. Setzen Sie ihn auf der Box nur, wenn ein Programm ihn
   wirklich braucht.
-- **Passwortänderung wirkt auf laufende Sitzungen erst nach einem Neustart:** Sitzungen
-  liegen im Speicher des Servers. `jarvis auth-user set-password` läuft in einem eigenen
-  Prozess und kann sie nicht widerrufen. Nach einer Passwort- oder 2FA-Änderung deshalb
-  den Server neu starten.
+- **Passwort- oder 2FA-Änderung beendet die Sitzungen des Kontos:** Der Server merkt
+  sich in der Konten-Datei eine Sitzungs-Epoche. `jarvis auth-user set-password` und
+  `setup-2fa` erhöhen sie, und der laufende Server lehnt danach alle älteren Sitzungen
+  dieses Kontos ab. Ein Neustart ist dafür nicht nötig.
 - **Fehlversuche verfallen nach 15 Minuten:** Wer langsam und verteilt raten will, wird
   nicht über den Zähler gesperrt. Die Sperre pro Benutzer nach fünf Fehlversuchen
   (300 Sekunden) bleibt, sie trifft auch einen echten Benutzer, dessen Konto geraten wird.

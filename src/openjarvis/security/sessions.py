@@ -37,12 +37,19 @@ class SessionStore:
         session_seconds: float = SESSION_HOURS * 3600,
         idle_seconds: float = IDLE_MINUTES * 60,
         clock: Callable[[], float] = time.time,
+        epoch: Callable[[str], int | None] | None = None,
     ) -> None:
         self.session_seconds = session_seconds
         self.idle_seconds = idle_seconds
         self._clock = clock
+        # Liefert die Sitzungs-Epoche eines Kontos (siehe accounts.session_epoch).
+        # Ändert sie sich, sind alle älteren Sitzungen dieses Kontos ungültig.
+        self._epoch = epoch
         self._lock = threading.Lock()
         self._sessions: dict[str, dict] = {}
+
+    def _epoch_for(self, username: str) -> int | None:
+        return 0 if self._epoch is None else self._epoch(username)
 
     def _now(self, now: float | None) -> float:
         return self._clock() if now is None else now
@@ -66,6 +73,7 @@ class SessionStore:
                 "user": username,
                 "created": now,
                 "last": now,
+                "epoch": self._epoch_for(username),
             }
         return token
 
@@ -82,6 +90,10 @@ class SessionStore:
                 or now - s["last"] > self.idle_seconds
             ):
                 del self._sessions[key]
+                return None
+            current = self._epoch_for(s["user"])
+            if current is None or s.get("epoch") != current:
+                del self._sessions[key]  # Passwort oder 2FA geändert
                 return None
             if touch:
                 s["last"] = now

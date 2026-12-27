@@ -174,3 +174,41 @@ def test_throttle_locks_after_five():
     assert t.locked_for("anna", now=10) == 290
     assert t.locked_for("anna", now=301) == 0
     assert t.locked_for("bert", now=10) == 0
+
+
+def test_password_change_ends_only_that_users_sessions():
+    accounts.set_password("anna", PW)
+    store = SessionStore(epoch=accounts.session_epoch)
+    old = store.create("anna", now=0)
+    assert store.valid(old, now=1)
+
+    accounts.set_password("anna", PW + " neu")  # z. B. aus dem CLI-Prozess
+
+    assert not store.valid(old, now=1)
+    new = store.create("anna", now=2)
+    assert store.valid(new, now=3)
+
+
+def test_2fa_setup_revokes_sessions():
+    accounts.set_password("anna", PW)
+    store = SessionStore(epoch=accounts.session_epoch)
+    tok = store.create("anna", now=0)
+    accounts.revoke_sessions("anna")
+    assert not store.valid(tok, now=1)
+
+
+def test_broken_accounts_file_fails_closed(tmp_path):
+    accounts.set_password("anna", PW)
+    store = SessionStore(epoch=accounts.session_epoch)
+    tok = store.create("anna", now=0)
+    (tmp_path / "accounts.json").write_text("{kaputt", encoding="utf-8")
+    assert accounts.session_epoch("anna") is None
+    assert not store.valid(tok, now=1)
+
+
+def test_has_users_and_check_username():
+    assert accounts.has_users() is False
+    accounts.set_password("anna", PW)
+    assert accounts.has_users() is True
+    with pytest.raises(accounts.AccountError):
+        accounts.check_username("Ungültig Name")

@@ -156,8 +156,8 @@ Passwort später ändern:
 jarvis auth-user set-password anna
 ```
 
-Sitzungen, die schon laufen, bleiben bis zum Ablauf gültig. Zum sofortigen Beenden den
-Server neu starten.
+Angemeldete Sitzungen dieses Kontos sind damit sofort beendet. Nach `setup-2fa` gilt
+dasselbe.
 
 ## 6. Schalter in der Konfiguration
 
