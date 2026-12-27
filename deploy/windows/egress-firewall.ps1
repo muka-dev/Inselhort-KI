@@ -72,7 +72,7 @@ function Get-FremdV4([string[]]$ohne) {
 
 # Alle Ports außer den ausgenommenen, als Bereichsliste.
 function Get-PortsOhne([int[]]$ohne) {
-    $out = @(); $start = 0
+    $out = @(); $start = 1  # Port 0 ist kein gültiger Firewall-Port
     foreach ($p in ($ohne | Sort-Object -Unique)) {
         if ($p -gt $start) { $out += ("{0}-{1}" -f $start, ($p - 1)) }
         $start = $p + 1

@@ -213,9 +213,31 @@ def _is_ip(value: str) -> bool:
         return False
 
 
+def _canon(value: str) -> str:
+    """IPv4-gemappte IPv6-Adressen (::ffff:a.b.c.d) auf IPv4 bringen."""
+    try:
+        ip = ipaddress.ip_address(value.split("%", 1)[0])
+    except ValueError:
+        return value
+    mapped = getattr(ip, "ipv4_mapped", None)
+    return str(mapped) if mapped else value
+
+
+def _is_private_ip(value: str) -> bool:
+    ip = ipaddress.ip_address(value.split("%", 1)[0])
+    return (
+        ip.is_private
+        or ip.is_loopback
+        or ip.is_link_local
+        or ip.is_multicast
+        or ip.is_reserved
+        or ip.is_unspecified
+    )
+
+
 def _resolve(host: str) -> list[str]:
     if _is_ip(host):
-        return [host]
+        return [_canon(host)]
     try:
         infos = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
     except OSError as exc:
@@ -223,7 +245,7 @@ def _resolve(host: str) -> list[str]:
             f"Der Name '{host}' lässt sich nicht auflösen ({exc}). "
             "Ohne Auflösung kann keine Freigabe erteilt werden."
         ) from exc
-    return sorted({str(i[4][0]).split("%", 1)[0] for i in infos})
+    return sorted({_canon(str(i[4][0]).split("%", 1)[0]) for i in infos})
 
 
 def allow(host: str, *, hours: float, code: str, ack: str) -> float:
@@ -399,7 +421,7 @@ def _audit(host: str, port: Any, allowed: bool) -> None:
 
 
 def _matches(e: dict[str, Any], name: str) -> bool:
-    return e.get("host") == name or name in (e.get("ips") or [])
+    return e.get("host") == name or name in (_canon(str(i)) for i in e.get("ips") or [])
 
 
 def _reresolve(name: str, now: float) -> bool:
@@ -417,7 +439,7 @@ def _reresolve(name: str, now: float) -> bool:
             infos = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
         except OSError:
             continue
-        found = {str(i[4][0]).split("%", 1)[0] for i in infos}
+        found = {_canon(str(i[4][0]).split("%", 1)[0]) for i in infos}
         if name not in found:
             continue
         key = _key()
@@ -434,6 +456,46 @@ def _reresolve(name: str, now: float) -> bool:
     return False
 
 
+def _check_name_ips(entry: dict[str, Any], name: str, port: Any, now: float) -> None:
+    """Name-Freigabe: die jetzt aufgelösten IPs prüfen, nicht nur den Namen.
+
+    Eine bekannte IP ist in Ordnung. Eine neue öffentliche IP wird wie bei CDNs
+    in die Freigabe aufgenommen (neu gesiegelt). Eine neue private, Loopback-,
+    Link-local- oder reservierte IP wird blockiert: sonst könnte ein
+    freigegebener Name per DNS auf das Heimnetz zeigen.
+    """
+    try:
+        infos = socket.getaddrinfo(name, None, type=socket.SOCK_STREAM)
+    except OSError as exc:
+        raise EgressBlocked(
+            f"Verbindung nach {name}:{port} blockiert: Der Name lässt sich nicht "
+            "prüfen."
+        ) from exc
+    found = {_canon(str(i[4][0]).split("%", 1)[0]) for i in infos}
+    known = {_canon(str(i)) for i in entry.get("ips") or []}
+    new = found - known
+    if not new:
+        return
+    private = sorted(i for i in new if _is_private_ip(i))
+    if private:
+        raise EgressBlocked(
+            f"Verbindung nach {name}:{port} blockiert: Der Name zeigt auf "
+            f"{private[0]}, das nicht zur Freigabe gehört."
+        )
+    key = _key()
+    if key is None:
+        raise EgressBlocked(f"Verbindung nach {name}:{port} blockiert.")
+    entries = _read_entries()
+    for cur in entries:
+        if cur.get("host") == name and _valid(cur, key, now):
+            ips = sorted(known | new)
+            cur.clear()
+            cur.update(_seal(key, name, ips, float(entry["until"])))
+            _write_entries(entries)
+            return
+    raise EgressBlocked(f"Verbindung nach {name}:{port} blockiert.")
+
+
 def _check(sock: Any, address: Any) -> None:
     family = getattr(sock, "family", None)
     if family == getattr(socket, "AF_UNIX", object()):
@@ -444,8 +506,12 @@ def _check(sock: Any, address: Any) -> None:
     if _is_loopback(host):
         return
     now = time.time()
-    name = _norm_host(host)
-    if any(_matches(e, name) for e in _cached_active(now)) or _reresolve(name, now):
+    name = _canon(_norm_host(host))
+    matched = [e for e in _cached_active(now) if _matches(e, name)]
+    if matched or _reresolve(name, now):
+        if not _is_ip(name):
+            for entry in matched:
+                _check_name_ips(entry, name, port, now)
         _audit(host, port, True)
         return
     _audit(host, port, False)

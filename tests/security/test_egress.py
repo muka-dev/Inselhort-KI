@@ -49,6 +49,13 @@ def _allow(secret: str, host: str, hours: float = 1.0) -> float:
     return egress.allow(host, hours=hours, code=_next_code(secret), ack=egress.ACK)
 
 
+def _gai(table: dict[str, str]):
+    def fake(host, *a, **k):
+        return [(2, 1, 6, "", (table[host], 0))]
+
+    return fake
+
+
 def test_loopback_connect_allowed(home):
     srv = socket.socket()
     srv.bind(("127.0.0.1", 0))
@@ -138,6 +145,9 @@ def test_allowlist_is_host_exact(home, monkeypatch):
     )
     _allow(secret, "Example.COM")
     assert egress.status()["allowed"][0]["host"] == "example.com"
+    monkeypatch.setattr(
+        egress.socket, "getaddrinfo", _gai({"example.com": "93.184.216.34"})
+    )
     sock = socket.socket()
     try:
         egress._check(sock, ("example.com", 443))
@@ -474,3 +484,52 @@ def test_audit_log_rotates(home, monkeypatch):
     for i in range(10):
         egress._audit("203.0.113.5", i, False)
     assert (home / "egress-audit.jsonl.1").exists()
+
+
+def test_name_allowed_but_dns_points_to_lan_blocked(home, monkeypatch):
+    secret = _enroll()
+    monkeypatch.setattr(
+        egress, "_resolve", lambda h: ["93.184.216.34"] if h == "example.com" else [h]
+    )
+    _allow(secret, "example.com")
+    monkeypatch.setattr(
+        egress.socket, "getaddrinfo", _gai({"example.com": "192.168.1.10"})
+    )
+    sock = socket.socket()
+    try:
+        with pytest.raises(egress.EgressBlocked):
+            egress._check(sock, ("example.com", 443))
+    finally:
+        sock.close()
+
+
+def test_name_allowed_new_public_ip_is_added(home, monkeypatch):
+    secret = _enroll()
+    monkeypatch.setattr(
+        egress, "_resolve", lambda h: ["93.184.216.34"] if h == "example.com" else [h]
+    )
+    _allow(secret, "example.com")
+    monkeypatch.setattr(
+        egress.socket, "getaddrinfo", _gai({"example.com": "93.184.216.80"})
+    )
+    sock = socket.socket()
+    try:
+        egress._check(sock, ("example.com", 443))
+    finally:
+        sock.close()
+    assert "93.184.216.80" in egress.status()["allowed"][0]["ips"]
+
+
+def test_ipv4_mapped_address_matches_ipv4_entry(home, monkeypatch):
+    secret = _enroll()
+    monkeypatch.setattr(
+        egress, "_resolve", lambda h: ["93.184.216.34"] if h == "example.com" else [h]
+    )
+    _allow(secret, "example.com")
+    sock = socket.socket()
+    try:
+        egress._check(sock, ("::ffff:93.184.216.34", 443))
+        with pytest.raises(egress.EgressBlocked):
+            egress._check(sock, ("::ffff:93.184.216.35", 443))
+    finally:
+        sock.close()
