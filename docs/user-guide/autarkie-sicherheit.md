@@ -377,3 +377,11 @@ Ehrlich gesagt, damit Sie die Box richtig einsetzen:
   keine elektrotechnische Abnahme.
 - **Mensch:** Weitergegebene Passphrasen, Codes im Klartext auf der Box und
   Haftnotizen am Bildschirm hebeln alles aus.
+
+## Passkey-Anmeldung
+
+Passkeys (Sicherheitsschlüssel oder Gerätepasskey) funktionieren im Modus mit
+API-Schlüssel, wenn `INSELHORT_PASSKEY_ORIGIN` auf die Adresse der Box gesetzt ist
+(z. B. `https://inselhort.local`). Ist die Passwort-Anmeldung mit 2FA eingeschaltet
+(`[security.login] enabled = true`), sind Passkeys noch nicht nutzbar; die Box lehnt
+das Einrichten dann ab. Auf echter Hardware ist die Passkey-Anmeldung nicht abgenommen.

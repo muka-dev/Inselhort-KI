@@ -558,21 +558,18 @@ def test_connect_granola_invalid_key_returns_400_keeps_existing(
 ) -> None:
     """A bad Granola key is rejected 400 and the existing credential survives."""
     import json
-    from unittest.mock import patch
+    from unittest.mock import MagicMock, patch
 
-    from openjarvis.connectors.granola import GranolaConnector, GranolaKeyError
+    from openjarvis.connectors.granola import GranolaConnector
     from openjarvis.server.connectors_router import _instances
 
     creds = tmp_path / "granola.json"
     creds.write_text(json.dumps({"token": "grl_real_existing_key"}))
     _instances["granola"] = GranolaConnector(credentials_path=str(creds))
     try:
-        with patch(
-            "openjarvis.connectors.granola._granola_api_validate_key",
-            side_effect=GranolaKeyError(
-                "Invalid API key. Check your key in Granola Settings → API."
-            ),
-        ):
+        # Mock the HTTP probe, not the validator: the real 401 handling runs,
+        # and no network is needed.
+        with patch("httpx.get", return_value=MagicMock(status_code=401)):
             resp = app.post(
                 "/v1/connectors/granola/connect",
                 json={"code": "fake-key-12345"},
@@ -709,10 +706,22 @@ def test_connect_weather_requires_location(app, tmp_path: Path) -> None:
         _instances.pop("weather", None)
 
 
-def test_connect_news_rss_requires_and_persists_feeds(app, tmp_path: Path) -> None:
+def test_connect_news_rss_requires_and_persists_feeds(
+    app, tmp_path: Path, ssrf_check_offline, monkeypatch
+) -> None:
     """A local connector with required setup cannot claim success for ``{}``."""
+    import socket
+
     from openjarvis.connectors.news_rss import NewsRSSConnector
     from openjarvis.server.connectors_router import _instances
+
+    # Feed hostname pinning needs DNS; the test only checks persistence.
+    def _public_addrinfo(host, port, *_args, **_kwargs):
+        return [
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", port or 0))
+        ]
+
+    monkeypatch.setattr(socket, "getaddrinfo", _public_addrinfo)
 
     path = tmp_path / "news_rss.json"
     instance = NewsRSSConnector(config_path=str(path))

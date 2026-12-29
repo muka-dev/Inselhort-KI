@@ -112,6 +112,7 @@ server = [
     # Document parsing for the upload endpoint (.pdf, .docx).
     "pdfplumber>=0.10",
     "python-docx>=1.1",
+    "webauthn>=3.0",
 ]
 desktop = [
     "setuptools>=84.1.0",

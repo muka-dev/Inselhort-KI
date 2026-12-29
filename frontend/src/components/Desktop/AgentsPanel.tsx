@@ -17,6 +17,9 @@ import {
 } from '../../lib/api';
 import type { ManagedAgent, AgentTask, AgentMessage, AgentTemplate, LearningLogEntry, AgentTrace } from '../../lib/api';
 import { getAgentSchedule } from '../../lib/agent-schedule';
+import { useT, type TKey } from '../../i18n';
+
+type TFn = ReturnType<typeof useT>;
 
 // ---------------------------------------------------------------------------
 // Colors — Catppuccin Mocha
@@ -70,27 +73,47 @@ function statusDotColor(s: string): string {
   return STATUS_COLOR[s as AgentStatus] || C.overlay0;
 }
 
-function formatRelativeTime(ts?: number | null): string {
-  if (!ts) return 'Never';
+function formatRelativeTime(t: TFn, ts?: number | null): string {
+  if (!ts) return t('settings.agents.time.never');
   const diff = Date.now() - ts * 1000;
   const mins = Math.floor(diff / 60000);
-  if (mins < 1) return 'Just now';
-  if (mins < 60) return `${mins}m ago`;
+  if (mins < 1) return t('settings.agents.time.justNow');
+  if (mins < 60) return t('settings.agents.time.minutesAgo', { count: mins });
   const hours = Math.floor(mins / 60);
-  if (hours < 24) return `${hours}h ago`;
-  return `${Math.floor(hours / 24)}d ago`;
+  if (hours < 24) return t('settings.agents.time.hoursAgo', { count: hours });
+  return t('settings.agents.time.daysAgo', { count: Math.floor(hours / 24) });
 }
 
-function formatSchedule(type?: string, value?: string): string {
-  if (!type || type === 'manual') return 'Manual';
-  if (type === 'cron') return value ? `Cron: ${value}` : 'Cron';
-  if (type === 'interval') return value ? `Every ${value}` : 'Interval';
+function formatSchedule(t: TFn, type?: string, value?: string): string {
+  if (!type || type === 'manual') return t('settings.agents.schedule.manual');
+  if (type === 'cron') return value ? t('settings.agents.schedule.cronValue', { value }) : t('settings.agents.schedule.cron');
+  if (type === 'interval') return value ? t('settings.agents.schedule.everyValue', { value }) : t('settings.agents.schedule.interval');
   return type;
 }
 
-function formatAgentSchedule(agent: ManagedAgent): string {
+function formatAgentSchedule(t: TFn, agent: ManagedAgent): string {
   const { type, value } = getAgentSchedule(agent);
-  return formatSchedule(type, value);
+  return formatSchedule(t, type, value);
+}
+
+function statusLabel(t: TFn, status: string): string {
+  switch (status) {
+    case 'idle': return t('settings.agents.status.idle');
+    case 'running': return t('settings.agents.status.running');
+    case 'paused': return t('settings.agents.status.paused');
+    case 'error': return t('settings.agents.status.error');
+    case 'archived': return t('settings.agents.status.archived');
+    case 'needs_attention': return t('settings.agents.status.needsAttention');
+    case 'budget_exceeded': return t('settings.agents.status.budgetExceeded');
+    case 'stalled': return t('settings.agents.status.stalled');
+    default: return status.replace('_', ' ');
+  }
+}
+
+function modeLabel(t: TFn, mode: string): string {
+  if (mode === 'queued') return t('settings.agents.mode.queued');
+  if (mode === 'immediate') return t('settings.agents.mode.immediate');
+  return mode;
 }
 
 function formatCost(cost?: number): string {
@@ -103,13 +126,13 @@ function formatCost(cost?: number): string {
 // Launch Wizard
 // ---------------------------------------------------------------------------
 
-const AVAILABLE_TOOLS = [
-  { id: 'web_search', label: 'Web Search' },
-  { id: 'code_interpreter', label: 'Code Interpreter' },
-  { id: 'file_read', label: 'File Read' },
-  { id: 'shell_exec', label: 'Shell Exec' },
-  { id: 'browser', label: 'Browser' },
-  { id: 'calculator', label: 'Calculator' },
+const AVAILABLE_TOOLS: { id: string; labelKey: TKey }[] = [
+  { id: 'web_search', labelKey: 'settings.agents.tool.webSearch' },
+  { id: 'code_interpreter', labelKey: 'settings.agents.tool.codeInterpreter' },
+  { id: 'file_read', labelKey: 'settings.agents.tool.fileRead' },
+  { id: 'shell_exec', labelKey: 'settings.agents.tool.shellExec' },
+  { id: 'browser', labelKey: 'settings.agents.tool.browser' },
+  { id: 'calculator', labelKey: 'settings.agents.tool.calculator' },
 ];
 
 interface WizardState {
@@ -144,6 +167,7 @@ function LaunchWizard({
     budget: '',
     learningEnabled: false,
   });
+  const t = useT();
   const [launching, setLaunching] = useState(false);
   const [error, setError] = useState('');
 
@@ -164,7 +188,7 @@ function LaunchWizard({
   }
 
   async function handleLaunch() {
-    if (!wizard.name.trim()) { setError('Agent name is required.'); return; }
+    if (!wizard.name.trim()) { setError(t('settings.agents.wizard.nameRequired')); return; }
     setLaunching(true);
     setError('');
     try {
@@ -182,7 +206,7 @@ function LaunchWizard({
       });
       onLaunched();
     } catch {
-      setError('Failed to create agent. Please try again.');
+      setError(t('settings.agents.wizard.createFailed'));
     } finally {
       setLaunching(false);
     }
@@ -216,7 +240,7 @@ function LaunchWizard({
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '16px 20px', borderBottom: `1px solid ${C.border}` }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <span style={{ color: C.accent, fontSize: 16 }}>◈</span>
-            <span style={{ color: C.text, fontWeight: 600, fontSize: 15 }}>Launch Agent</span>
+            <span style={{ color: C.text, fontWeight: 600, fontSize: 15 }}>{t('settings.agents.wizard.title')}</span>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
             {/* Step indicator */}
@@ -248,7 +272,7 @@ function LaunchWizard({
           {wizard.step === 1 && (
             <div>
               <p style={{ color: C.subtext0, fontSize: 13, marginBottom: 12 }}>
-                Choose a template or start from scratch
+                {t('settings.agents.wizard.chooseTemplate')}
               </p>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                 <button
@@ -260,8 +284,8 @@ function LaunchWizard({
                     cursor: 'pointer',
                   }}
                 >
-                  <div style={{ color: C.text, fontSize: 13, fontWeight: 500 }}>Custom Agent</div>
-                  <div style={{ color: C.overlay0, fontSize: 11, marginTop: 2 }}>Start from scratch with full control</div>
+                  <div style={{ color: C.text, fontSize: 13, fontWeight: 500 }}>{t('settings.agents.wizard.customAgent')}</div>
+                  <div style={{ color: C.overlay0, fontSize: 11, marginTop: 2 }}>{t('settings.agents.wizard.customAgentHint')}</div>
                 </button>
                 {templates.map((t) => (
                   <button
@@ -289,12 +313,12 @@ function LaunchWizard({
             <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
               <div>
                 <label style={{ display: 'block', color: C.subtext0, fontSize: 12, marginBottom: 6, fontWeight: 500 }}>
-                  Agent Name *
+                  {t('settings.agents.wizard.name')}
                 </label>
                 <input
                   style={inputStyle}
                   type="text"
-                  placeholder="e.g. Research Assistant"
+                  placeholder={t('settings.agents.wizard.namePlaceholder')}
                   value={wizard.name}
                   onChange={(e) => update({ name: e.target.value })}
                 />
@@ -303,21 +327,21 @@ function LaunchWizard({
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
                 <div>
                   <label style={{ display: 'block', color: C.subtext0, fontSize: 12, marginBottom: 6, fontWeight: 500 }}>
-                    Schedule Type
+                    {t('settings.agents.wizard.scheduleType')}
                   </label>
                   <select
                     style={selectStyle}
                     value={wizard.scheduleType}
                     onChange={(e) => update({ scheduleType: e.target.value })}
                   >
-                    <option value="manual">Manual</option>
-                    <option value="cron">Cron</option>
-                    <option value="interval">Interval</option>
+                    <option value="manual">{t('settings.agents.schedule.manual')}</option>
+                    <option value="cron">{t('settings.agents.schedule.cron')}</option>
+                    <option value="interval">{t('settings.agents.schedule.interval')}</option>
                   </select>
                 </div>
                 <div>
                   <label style={{ display: 'block', color: C.subtext0, fontSize: 12, marginBottom: 6, fontWeight: 500 }}>
-                    Schedule Value
+                    {t('settings.agents.wizard.scheduleValue')}
                   </label>
                   <input
                     style={{ ...inputStyle, opacity: wizard.scheduleType === 'manual' ? 0.4 : 1 }}
@@ -332,7 +356,7 @@ function LaunchWizard({
 
               <div>
                 <label style={{ display: 'block', color: C.subtext0, fontSize: 12, marginBottom: 6, fontWeight: 500 }}>
-                  Tools
+                  {t('settings.agents.wizard.tools')}
                 </label>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
                   {AVAILABLE_TOOLS.map((tool) => (
@@ -350,7 +374,7 @@ function LaunchWizard({
                         checked={wizard.selectedTools.includes(tool.id)}
                         onChange={() => toggleTool(tool.id)}
                       />
-                      <span style={{ color: C.text, fontSize: 12 }}>{tool.label}</span>
+                      <span style={{ color: C.text, fontSize: 12 }}>{t(tool.labelKey)}</span>
                     </label>
                   ))}
                 </div>
@@ -359,12 +383,12 @@ function LaunchWizard({
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
                 <div>
                   <label style={{ display: 'block', color: C.subtext0, fontSize: 12, marginBottom: 6, fontWeight: 500 }}>
-                    Budget ($, optional)
+                    {t('settings.agents.wizard.budget')}
                   </label>
                   <input
                     style={inputStyle}
                     type="number"
-                    placeholder="e.g. 5.00"
+                    placeholder={t('settings.agents.wizard.budgetPlaceholder')}
                     min="0"
                     step="0.01"
                     value={wizard.budget}
@@ -382,7 +406,7 @@ function LaunchWizard({
                       checked={wizard.learningEnabled}
                       onChange={(e) => update({ learningEnabled: e.target.checked })}
                     />
-                    <span style={{ color: C.text, fontSize: 12 }}>Enable Learning</span>
+                    <span style={{ color: C.text, fontSize: 12 }}>{t('settings.agents.wizard.enableLearning')}</span>
                   </label>
                 </div>
               </div>
@@ -392,15 +416,15 @@ function LaunchWizard({
           {/* Step 3: Review */}
           {wizard.step === 3 && (
             <div>
-              <p style={{ color: C.subtext0, fontSize: 13, marginBottom: 12 }}>Review your configuration</p>
+              <p style={{ color: C.subtext0, fontSize: 13, marginBottom: 12 }}>{t('settings.agents.wizard.review')}</p>
               <div style={{ background: C.surface0, borderRadius: 8, padding: 16, border: `1px solid ${C.border}` }}>
                 {[
-                  ['Name', wizard.name || '(unnamed)'],
-                  ['Template', wizard.templateId ? (templates.find((t) => t.id === wizard.templateId)?.name ?? wizard.templateId) : 'Custom'],
-                  ['Schedule', formatSchedule(wizard.scheduleType, wizard.scheduleValue)],
-                  ['Tools', wizard.selectedTools.length > 0 ? wizard.selectedTools.join(', ') : 'None'],
-                  ['Budget', wizard.budget ? `$${wizard.budget}` : 'Unlimited'],
-                  ['Learning', wizard.learningEnabled ? 'Enabled' : 'Disabled'],
+                  [t('settings.agents.review.name'), wizard.name || t('settings.agents.review.unnamed')],
+                  [t('settings.agents.review.template'), wizard.templateId ? (templates.find((tpl) => tpl.id === wizard.templateId)?.name ?? wizard.templateId) : t('settings.agents.review.custom')],
+                  [t('settings.agents.review.schedule'), formatSchedule(t, wizard.scheduleType, wizard.scheduleValue)],
+                  [t('settings.agents.wizard.tools'), wizard.selectedTools.length > 0 ? wizard.selectedTools.join(', ') : t('settings.agents.review.none')],
+                  [t('settings.agents.review.budget'), wizard.budget ? `$${wizard.budget}` : t('settings.agents.unlimited')],
+                  [t('settings.agents.review.learning'), wizard.learningEnabled ? t('settings.agents.enabled') : t('settings.agents.disabled')],
                 ].map(([label, value]) => (
                   <div key={label} style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 0', borderBottom: `1px solid ${C.border}`, fontSize: 13 }}>
                     <span style={{ color: C.overlay0 }}>{label}</span>
@@ -421,14 +445,14 @@ function LaunchWizard({
             onClick={() => wizard.step > 1 ? update({ step: (wizard.step - 1) as 1 | 2 | 3 }) : onClose()}
             style={{ padding: '8px 16px', borderRadius: 6, border: 'none', background: 'none', color: C.subtext0, cursor: 'pointer', fontSize: 13 }}
           >
-            {wizard.step === 1 ? 'Cancel' : 'Back'}
+            {wizard.step === 1 ? t('common.cancel') : t('common.back')}
           </button>
           {wizard.step < 3 ? (
             <button
               onClick={() => update({ step: (wizard.step + 1) as 2 | 3 })}
               style={{ padding: '8px 16px', borderRadius: 6, border: 'none', background: C.accent, color: C.bg, cursor: 'pointer', fontSize: 13, fontWeight: 600 }}
             >
-              Next
+              {t('common.next')}
             </button>
           ) : (
             <button
@@ -436,7 +460,7 @@ function LaunchWizard({
               disabled={launching}
               style={{ padding: '8px 16px', borderRadius: 6, border: 'none', background: C.accent, color: C.bg, cursor: launching ? 'not-allowed' : 'pointer', fontSize: 13, fontWeight: 600, opacity: launching ? 0.7 : 1 }}
             >
-              {launching ? 'Launching...' : 'Launch'}
+              {launching ? t('settings.agents.wizard.launching') : t('settings.agents.wizard.launch')}
             </button>
           )}
         </div>
@@ -450,6 +474,7 @@ function LaunchWizard({
 // ---------------------------------------------------------------------------
 
 function InteractTab({ apiUrl, agentId }: { apiUrl: string; agentId: string }) {
+  const t = useT();
   const [messages, setMessages] = useState<AgentMessage[]>([]);
   const [input, setInput] = useState('');
   const [mode, setMode] = useState<'immediate' | 'queued'>('queued');
@@ -485,7 +510,7 @@ function InteractTab({ apiUrl, agentId }: { apiUrl: string; agentId: string }) {
       setInput('');
       await loadMessages();
     } catch {
-      setError('Failed to send message.');
+      setError(t('settings.agents.interact.sendFailed'));
     } finally {
       setSending(false);
     }
@@ -501,7 +526,7 @@ function InteractTab({ apiUrl, agentId }: { apiUrl: string; agentId: string }) {
       <div style={{ flex: 1, overflowY: 'auto', padding: '0 0 8px 0', display: 'flex', flexDirection: 'column', gap: 8 }}>
         {messages.length === 0 && (
           <div style={{ color: C.overlay0, fontSize: 13, textAlign: 'center', marginTop: 32 }}>
-            No messages yet. Send a message to the agent below.
+            {t('settings.agents.interact.empty')}
           </div>
         )}
         {messages.map((msg) => {
@@ -523,7 +548,7 @@ function InteractTab({ apiUrl, agentId }: { apiUrl: string; agentId: string }) {
               >
                 <div style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{msg.content}</div>
                 <div style={{ color: C.overlay0, fontSize: 10, marginTop: 4, textAlign: isUser ? 'right' : 'left' }}>
-                  {isUser ? `You · ${msg.mode}` : 'Agent'} · {msg.status}
+                  {isUser ? t('settings.agents.interact.you', { mode: modeLabel(t, msg.mode) }) : t('settings.agents.interact.agent')} · {msg.status}
                 </div>
               </div>
             </div>
@@ -544,7 +569,7 @@ function InteractTab({ apiUrl, agentId }: { apiUrl: string; agentId: string }) {
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={handleKeyDown}
-            placeholder="Send a message to this agent… (Enter to send)"
+            placeholder={t('settings.agents.interact.placeholder')}
             rows={2}
             style={{
               width: '100%', padding: '8px 12px', borderRadius: 6,
@@ -554,7 +579,7 @@ function InteractTab({ apiUrl, agentId }: { apiUrl: string; agentId: string }) {
             }}
           />
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <span style={{ color: C.overlay0, fontSize: 11 }}>Mode:</span>
+            <span style={{ color: C.overlay0, fontSize: 11 }}>{t('settings.agents.interact.mode')}</span>
             {(['queued', 'immediate'] as const).map((m) => (
               <button
                 key={m}
@@ -566,7 +591,7 @@ function InteractTab({ apiUrl, agentId }: { apiUrl: string; agentId: string }) {
                   color: mode === m ? C.accent : C.overlay0,
                 }}
               >
-                {m}
+                {modeLabel(t, m)}
               </button>
             ))}
           </div>
@@ -581,7 +606,7 @@ function InteractTab({ apiUrl, agentId }: { apiUrl: string; agentId: string }) {
             flexShrink: 0,
           }}
         >
-          Send
+          {t('settings.agents.interact.send')}
         </button>
       </div>
     </div>
@@ -593,6 +618,7 @@ function InteractTab({ apiUrl, agentId }: { apiUrl: string; agentId: string }) {
 // ---------------------------------------------------------------------------
 
 function TasksTab({ tasks }: { tasks: AgentTask[] }) {
+  const t = useT();
   const taskStatusColor = (s: string) => {
     if (s === 'completed') return C.green;
     if (s === 'failed') return C.red;
@@ -601,26 +627,26 @@ function TasksTab({ tasks }: { tasks: AgentTask[] }) {
   };
 
   if (tasks.length === 0) {
-    return <div style={{ color: C.overlay0, fontSize: 13, textAlign: 'center', marginTop: 32 }}>No tasks found.</div>;
+    return <div style={{ color: C.overlay0, fontSize: 13, textAlign: 'center', marginTop: 32 }}>{t('settings.agents.tasks.empty')}</div>;
   }
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-      {tasks.map((t) => (
-        <div key={t.id} style={{ background: C.surface0, borderRadius: 8, padding: '10px 14px', border: `1px solid ${C.border}` }}>
+      {tasks.map((task) => (
+        <div key={task.id} style={{ background: C.surface0, borderRadius: 8, padding: '10px 14px', border: `1px solid ${C.border}` }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span style={{ color: C.text, fontSize: 13, flex: 1, marginRight: 12 }}>{t.description}</span>
+            <span style={{ color: C.text, fontSize: 13, flex: 1, marginRight: 12 }}>{task.description}</span>
             <span style={{
               display: 'inline-block', padding: '2px 8px', borderRadius: 4,
               fontSize: 11, fontWeight: 600, flexShrink: 0,
-              background: taskStatusColor(t.status) + '25',
-              color: taskStatusColor(t.status),
+              background: taskStatusColor(task.status) + '25',
+              color: taskStatusColor(task.status),
             }}>
-              {t.status}
+              {task.status}
             </span>
           </div>
           <div style={{ color: C.overlay0, fontSize: 11, marginTop: 4 }}>
-            Created {formatRelativeTime(t.created_at)}
+            {t('settings.agents.tasks.created', { time: formatRelativeTime(t, task.created_at) })}
           </div>
         </div>
       ))}
@@ -633,17 +659,18 @@ function TasksTab({ tasks }: { tasks: AgentTask[] }) {
 // ---------------------------------------------------------------------------
 
 function MemoryTab({ agent }: { agent: ManagedAgent }) {
+  const t = useT();
   return (
     <div>
       <div style={{ color: C.subtext0, fontSize: 12, marginBottom: 8, fontWeight: 500, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-        Summary Memory
+        {t('settings.agents.memory.title')}
       </div>
       <div style={{ background: C.surface0, borderRadius: 8, padding: 14, border: `1px solid ${C.border}` }}>
         <pre style={{
           color: C.text, fontSize: 12, whiteSpace: 'pre-wrap', margin: 0,
           fontFamily: "'JetBrains Mono', 'Fira Code', monospace", lineHeight: 1.6,
         }}>
-          {agent.summary_memory || 'No memory stored yet.'}
+          {agent.summary_memory || t('settings.agents.memory.empty')}
         </pre>
       </div>
     </div>
@@ -661,6 +688,7 @@ function OverviewTab({ agent, onRun, onPause, onResume, onRecover }: {
   onResume: () => void;
   onRecover: () => void;
 }) {
+  const t = useT();
   const canPause = agent.status === 'running' || agent.status === 'idle';
   const canResume = agent.status === 'paused';
   const canRecover = agent.status === 'error' || agent.status === 'stalled' || agent.status === 'needs_attention';
@@ -679,39 +707,39 @@ function OverviewTab({ agent, onRun, onPause, onResume, onRecover }: {
       {/* Stats */}
       <div style={{ background: C.surface0, borderRadius: 8, padding: '12px 16px', border: `1px solid ${C.border}` }}>
         <div style={rowStyle}>
-          <span style={labelStyle}>Status</span>
+          <span style={labelStyle}>{t('settings.agents.overview.status')}</span>
           <span style={{
             display: 'inline-flex', alignItems: 'center', gap: 6,
             padding: '2px 10px', borderRadius: 12, fontSize: 12, fontWeight: 600,
             background: statusColor + '20', color: statusColor,
           }}>
             <span style={{ width: 6, height: 6, borderRadius: '50%', background: statusColor, display: 'inline-block' }} />
-            {agent.status.replace('_', ' ')}
+            {statusLabel(t, agent.status)}
           </span>
         </div>
         <div style={rowStyle}>
-          <span style={labelStyle}>Agent Type</span>
+          <span style={labelStyle}>{t('settings.agents.overview.agentType')}</span>
           <span style={valueStyle}>{agent.agent_type}</span>
         </div>
         <div style={rowStyle}>
-          <span style={labelStyle}>Schedule</span>
-          <span style={valueStyle}>{formatAgentSchedule(agent)}</span>
+          <span style={labelStyle}>{t('settings.agents.overview.schedule')}</span>
+          <span style={valueStyle}>{formatAgentSchedule(t, agent)}</span>
         </div>
         <div style={rowStyle}>
-          <span style={labelStyle}>Last Run</span>
-          <span style={valueStyle}>{formatRelativeTime(agent.last_run_at)}</span>
+          <span style={labelStyle}>{t('settings.agents.overview.lastRun')}</span>
+          <span style={valueStyle}>{formatRelativeTime(t, agent.last_run_at)}</span>
         </div>
         <div style={rowStyle}>
-          <span style={labelStyle}>Total Runs</span>
+          <span style={labelStyle}>{t('settings.agents.overview.totalRuns')}</span>
           <span style={valueStyle}>{agent.total_runs ?? 0}</span>
         </div>
         <div style={rowStyle}>
-          <span style={labelStyle}>Total Cost</span>
+          <span style={labelStyle}>{t('settings.agents.overview.totalCost')}</span>
           <span style={valueStyle}>{formatCost(agent.total_cost)}</span>
         </div>
         <div style={{ ...rowStyle, borderBottom: 'none' }}>
-          <span style={labelStyle}>Budget</span>
-          <span style={valueStyle}>{agent.budget !== undefined ? `$${agent.budget}` : 'Unlimited'}</span>
+          <span style={labelStyle}>{t('settings.agents.overview.budget')}</span>
+          <span style={valueStyle}>{agent.budget !== undefined ? `$${agent.budget}` : t('settings.agents.unlimited')}</span>
         </div>
         {/* Budget progress bar */}
         {agent.budget !== undefined && agent.budget > 0 && (
@@ -746,7 +774,7 @@ function OverviewTab({ agent, onRun, onPause, onResume, onRecover }: {
             cursor: 'pointer', fontSize: 12, fontWeight: 600,
           }}
         >
-          ▶ Run Now
+          {t('settings.agents.overview.runNow')}
         </button>
         {canPause && (
           <button
@@ -757,7 +785,7 @@ function OverviewTab({ agent, onRun, onPause, onResume, onRecover }: {
               cursor: 'pointer', fontSize: 12, fontWeight: 600,
             }}
           >
-            ⏸ Pause
+            {t('settings.agents.overview.pause')}
           </button>
         )}
         {canResume && (
@@ -769,7 +797,7 @@ function OverviewTab({ agent, onRun, onPause, onResume, onRecover }: {
               cursor: 'pointer', fontSize: 12, fontWeight: 600,
             }}
           >
-            ▶ Resume
+            {t('settings.agents.overview.resume')}
           </button>
         )}
         {canRecover && (
@@ -781,7 +809,7 @@ function OverviewTab({ agent, onRun, onPause, onResume, onRecover }: {
               cursor: 'pointer', fontSize: 12, fontWeight: 600,
             }}
           >
-            ↺ Recover
+            {t('settings.agents.overview.recover')}
           </button>
         )}
       </div>
@@ -803,6 +831,7 @@ function LearningTabContent({
   learningEnabled: boolean;
 }) {
   const [logs, setLogs] = useState<LearningLogEntry[]>([]);
+  const t = useT();
   const [triggering, setTriggering] = useState(false);
 
   useEffect(() => {
@@ -826,14 +855,14 @@ function LearningTabContent({
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <span style={{ color: C.subtext0, fontSize: 12, fontWeight: 500, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-            Learning
+            {t('settings.agents.review.learning')}
           </span>
           <span style={{
             fontSize: 11, padding: '1px 8px', borderRadius: 8,
             background: learningEnabled ? C.green + '25' : C.surface0,
             color: learningEnabled ? C.green : C.overlay0,
           }}>
-            {learningEnabled ? 'Enabled' : 'Disabled'}
+            {learningEnabled ? t('settings.agents.enabled') : t('settings.agents.disabled')}
           </span>
         </div>
         <button
@@ -845,12 +874,12 @@ function LearningTabContent({
             fontSize: 12, fontWeight: 600, opacity: triggering ? 0.6 : 1,
           }}
         >
-          {triggering ? 'Running...' : 'Run Learning'}
+          {triggering ? t('settings.agents.learning.running') : t('settings.agents.learning.run')}
         </button>
       </div>
       {logs.length === 0 ? (
         <div style={{ color: C.overlay0, fontSize: 13, textAlign: 'center', marginTop: 32 }}>
-          No learning events yet. Run the agent or trigger learning manually.
+          {t('settings.agents.learning.empty')}
         </div>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -867,7 +896,7 @@ function LearningTabContent({
                   {entry.event_type}
                 </span>
                 <span style={{ color: C.overlay0, fontSize: 11 }}>
-                  {formatRelativeTime(entry.created_at)}
+                  {formatRelativeTime(t, entry.created_at)}
                 </span>
               </div>
               {entry.description && (
@@ -888,6 +917,7 @@ function LearningTabContent({
 // ---------------------------------------------------------------------------
 
 function LogsTabContent({ apiUrl, agentId }: { apiUrl: string; agentId: string }) {
+  const t = useT();
   const [traces, setTraces] = useState<AgentTrace[]>([]);
 
   useEffect(() => {
@@ -897,7 +927,7 @@ function LogsTabContent({ apiUrl, agentId }: { apiUrl: string; agentId: string }
   if (traces.length === 0) {
     return (
       <div style={{ color: C.overlay0, fontSize: 13, textAlign: 'center', marginTop: 32 }}>
-        No execution traces yet. Run the agent to generate traces.
+        {t('settings.agents.logs.empty')}
       </div>
     );
   }
@@ -906,14 +936,16 @@ function LogsTabContent({ apiUrl, agentId }: { apiUrl: string; agentId: string }
     <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
         <span style={{ color: C.subtext0, fontSize: 12, fontWeight: 500, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-          Execution Traces
+          {t('settings.agents.logs.title')}
         </span>
         <span style={{ color: C.overlay0, fontSize: 11 }}>
-          {traces.length} trace{traces.length !== 1 ? 's' : ''}
+          {traces.length === 1
+            ? t('settings.agents.logs.count.one', { count: traces.length })
+            : t('settings.agents.logs.count.other', { count: traces.length })}
         </span>
       </div>
-      {traces.map((t) => (
-        <div key={t.id} style={{
+      {traces.map((trace) => (
+        <div key={trace.id} style={{
           background: C.surface0, borderRadius: 8, padding: '10px 14px',
           border: `1px solid ${C.border}`,
         }}>
@@ -921,17 +953,17 @@ function LogsTabContent({ apiUrl, agentId }: { apiUrl: string; agentId: string }
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <span style={{
                 width: 8, height: 8, borderRadius: '50%', display: 'inline-block',
-                background: t.outcome === 'success' ? C.green : C.red,
+                background: trace.outcome === 'success' ? C.green : C.red,
               }} />
-              <span style={{ color: C.text, fontSize: 13 }}>{t.outcome}</span>
+              <span style={{ color: C.text, fontSize: 13 }}>{trace.outcome}</span>
             </div>
             <span style={{ color: C.overlay0, fontSize: 11 }}>
-              {formatRelativeTime(t.started_at)}
+              {formatRelativeTime(t, trace.started_at)}
             </span>
           </div>
           <div style={{ display: 'flex', gap: 12, marginTop: 4, fontSize: 11, color: C.overlay0 }}>
-            <span>{t.duration.toFixed(1)}s</span>
-            <span>{t.steps} step{t.steps !== 1 ? 's' : ''}</span>
+            <span>{trace.duration.toFixed(1)}s</span>
+            <span>{trace.steps === 1 ? t('settings.agents.logs.steps.one', { count: trace.steps }) : t('settings.agents.logs.steps.other', { count: trace.steps })}</span>
           </div>
         </div>
       ))}
@@ -945,13 +977,13 @@ function LogsTabContent({ apiUrl, agentId }: { apiUrl: string; agentId: string }
 
 type DetailTab = 'overview' | 'interact' | 'tasks' | 'memory' | 'learning' | 'logs';
 
-const DETAIL_TABS: { id: DetailTab; label: string }[] = [
-  { id: 'overview', label: 'Overview' },
-  { id: 'interact', label: 'Interact' },
-  { id: 'tasks', label: 'Tasks' },
-  { id: 'memory', label: 'Memory' },
-  { id: 'learning', label: 'Learning' },
-  { id: 'logs', label: 'Logs' },
+const DETAIL_TABS: { id: DetailTab; labelKey: TKey }[] = [
+  { id: 'overview', labelKey: 'settings.agents.tab.overview' },
+  { id: 'interact', labelKey: 'settings.agents.tab.interact' },
+  { id: 'tasks', labelKey: 'settings.agents.tab.tasks' },
+  { id: 'memory', labelKey: 'settings.agents.tab.memory' },
+  { id: 'learning', labelKey: 'settings.agents.tab.learning' },
+  { id: 'logs', labelKey: 'settings.agents.tab.logs' },
 ];
 
 function DetailPanel({
@@ -971,6 +1003,7 @@ function DetailPanel({
   onResume: (id: string) => void;
   onRecover: (id: string) => void;
 }) {
+  const t = useT();
   const [activeTab, setActiveTab] = useState<DetailTab>('overview');
   const dotColor = statusDotColor(agent.status);
 
@@ -983,7 +1016,7 @@ function DetailPanel({
           <h2 style={{ color: C.text, fontSize: 18, fontWeight: 700, margin: 0 }}>{agent.name}</h2>
         </div>
         <div style={{ color: C.overlay0, fontSize: 12 }}>
-          {agent.agent_type} · Schedule: {formatAgentSchedule(agent)} · Last run: {formatRelativeTime(agent.last_run_at)}
+          {t('settings.agents.headerMeta', { type: agent.agent_type, schedule: formatAgentSchedule(t, agent), lastRun: formatRelativeTime(t, agent.last_run_at) })}
         </div>
       </div>
 
@@ -1002,7 +1035,7 @@ function DetailPanel({
               marginBottom: -1,
             }}
           >
-            {tab.label}
+            {t(tab.labelKey)}
           </button>
         ))}
       </div>
@@ -1041,6 +1074,7 @@ interface Props {
 }
 
 export function AgentsPanel({ apiUrl }: Props) {
+  const t = useT();
   const [agents, setAgents] = useState<ManagedAgent[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [tasks, setTasks] = useState<AgentTask[]>([]);
@@ -1096,18 +1130,18 @@ export function AgentsPanel({ apiUrl }: Props) {
   }, [apiUrl, refresh]);
 
   const handleDelete = useCallback(async (id: string) => {
-    if (!confirm('Delete this agent? This cannot be undone.')) return;
+    if (!confirm(t('settings.agents.deleteConfirm'))) return;
     await deleteManagedAgent(apiUrl, id).catch(() => {});
     if (selectedId === id) setSelectedId(null);
     refresh();
-  }, [apiUrl, selectedId, refresh]);
+  }, [apiUrl, selectedId, refresh, t]);
 
   const selected = agents.find((a) => a.id === selectedId) ?? null;
 
   if (loading) {
     return (
       <div style={{ padding: 40, color: C.overlay0, textAlign: 'center' }}>
-        Loading agents...
+        {t('settings.agents.loading')}
       </div>
     );
   }
@@ -1118,7 +1152,7 @@ export function AgentsPanel({ apiUrl }: Props) {
       <div style={{ width: 300, flexShrink: 0, borderRight: `1px solid ${C.border}`, display: 'flex', flexDirection: 'column' }}>
         {/* Header */}
         <div style={{ padding: '12px 14px', borderBottom: `1px solid ${C.border}`, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <span style={{ color: C.text, fontSize: 14, fontWeight: 600 }}>Agents ({agents.length})</span>
+          <span style={{ color: C.text, fontSize: 14, fontWeight: 600 }}>{t('settings.agents.listTitle', { count: agents.length })}</span>
           <button
             onClick={() => setShowWizard(true)}
             style={{
@@ -1127,7 +1161,7 @@ export function AgentsPanel({ apiUrl }: Props) {
               cursor: 'pointer', fontSize: 12, fontWeight: 600,
             }}
           >
-            + Launch
+            {t('settings.agents.launchButton')}
           </button>
         </div>
 
@@ -1160,24 +1194,24 @@ export function AgentsPanel({ apiUrl }: Props) {
                       background: 'none', border: 'none', color: C.overlay0,
                       cursor: 'pointer', fontSize: 14, padding: '0 2px', flexShrink: 0, lineHeight: 1,
                     }}
-                    title="Delete agent"
+                    title={t('settings.agents.deleteTitle')}
                   >
                     ×
                   </button>
                 </div>
                 <div style={{ color: C.overlay0, fontSize: 11, marginTop: 4 }}>
-                  {formatAgentSchedule(a)}
+                  {formatAgentSchedule(t, a)}
                 </div>
                 <div style={{ color: C.overlay1, fontSize: 11, marginTop: 2 }}>
-                  Last run: {formatRelativeTime(a.last_run_at)}
+                  {t('settings.agents.lastRun', { time: formatRelativeTime(t, a.last_run_at) })}
                 </div>
               </div>
             );
           })}
           {agents.length === 0 && (
             <div style={{ color: C.overlay0, fontSize: 13, textAlign: 'center', marginTop: 40 }}>
-              No agents found.<br />
-              <span style={{ fontSize: 12 }}>Click "+ Launch" to create one.</span>
+              {t('settings.agents.empty')}<br />
+              <span style={{ fontSize: 12 }}>{t('settings.agents.emptyHint')}</span>
             </div>
           )}
         </div>
@@ -1197,7 +1231,7 @@ export function AgentsPanel({ apiUrl }: Props) {
           />
         ) : (
           <div style={{ color: C.overlay0, textAlign: 'center', marginTop: 80, fontSize: 14 }}>
-            Select an agent to view details
+            {t('settings.agents.select')}
           </div>
         )}
       </div>

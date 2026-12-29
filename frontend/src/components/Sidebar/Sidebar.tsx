@@ -24,8 +24,10 @@ import { BrandLogo } from '../BrandLogo';
 import { SHOW_CLOUD_SOURCES } from '../../lib/brand';
 import { useAppStore } from '../../lib/store';
 import { getAuthStatus, logout } from '../../lib/session';
+import { useT } from '../../i18n';
 
 export function Sidebar() {
+  const t = useT();
   const navigate = useNavigate();
   const location = useLocation();
   const [searchQuery, setSearchQuery] = useState('');
@@ -51,6 +53,8 @@ export function Sidebar() {
 
   const ThemeIcon = settings.theme === 'light' ? Sun : settings.theme === 'dark' ? Moon : Monitor;
   const nextTheme = settings.theme === 'light' ? 'dark' : settings.theme === 'dark' ? 'system' : 'light';
+  const themeName = (name: string) =>
+    name === 'light' ? t('chat.sidebar.themeLight') : name === 'dark' ? t('chat.sidebar.themeDark') : name === 'system' ? t('chat.sidebar.themeSystem') : name;
 
   const messages = useAppStore((s) => s.messages);
   const handleNewChat = () => {
@@ -64,13 +68,13 @@ export function Sidebar() {
   };
 
   const navItems = [
-    { path: '/', icon: MessageSquare, label: 'Chat' },
-    { path: '/dashboard', icon: BarChart3, label: 'Dashboard' },
-    { path: '/data-sources', icon: Database, label: 'Data Sources' },
-    { path: '/agents', icon: Bot, label: 'Agents' },
-    { path: '/logs', icon: ScrollText, label: 'Logs' },
-    { path: '/settings', icon: Settings, label: 'Settings' },
-    ...(SHOW_CLOUD_SOURCES ? [{ path: '/get-started', icon: Rocket, label: 'Get Started' }] : []),
+    { path: '/', icon: MessageSquare, label: t('chat.sidebar.chat') },
+    { path: '/dashboard', icon: BarChart3, label: t('chat.sidebar.dashboard') },
+    { path: '/data-sources', icon: Database, label: t('chat.sidebar.dataSources') },
+    { path: '/agents', icon: Bot, label: t('chat.sidebar.agents') },
+    { path: '/logs', icon: ScrollText, label: t('chat.sidebar.logs') },
+    { path: '/settings', icon: Settings, label: t('chat.sidebar.settings') },
+    ...(SHOW_CLOUD_SOURCES ? [{ path: '/get-started', icon: Rocket, label: t('chat.sidebar.getStarted') }] : []),
   ];
 
   return (
@@ -121,7 +125,7 @@ export function Sidebar() {
                 style={{ color: 'var(--color-text-secondary)' }}
                 onMouseEnter={(e) => (e.currentTarget.style.background = 'var(--color-bg-tertiary)')}
                 onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
-                title={`Theme: ${settings.theme} (click for ${nextTheme})`}
+                title={t('chat.sidebar.theme', { theme: themeName(settings.theme), next: themeName(nextTheme) })}
               >
                 <ThemeIcon size={16} />
               </button>
@@ -144,7 +148,7 @@ export function Sidebar() {
                 style={{ color: 'var(--color-text-secondary)' }}
                 onMouseEnter={(e) => (e.currentTarget.style.background = 'var(--color-bg-tertiary)')}
                 onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
-                title="New chat"
+                title={t('chat.sidebar.newChat')}
               >
                 <Plus size={18} />
               </button>
@@ -174,12 +178,12 @@ export function Sidebar() {
                 style={{ color: deepResearch ? 'var(--color-accent)' : 'var(--color-text)' }}
               >
                 {deepResearch
-                  ? 'Deep Research'
-                  : selectedModel || serverInfo?.model || 'Select model'}
+                  ? t('chat.sidebar.deepResearch')
+                  : selectedModel || serverInfo?.model || t('chat.sidebar.selectModel')}
               </span>
               {modelLoading && (
                 <span className="text-[10px] block text-left" style={{ color: 'var(--color-accent)' }}>
-                  Loading model...
+                  {t('chat.sidebar.loadingModel')}
                 </span>
               )}
             </div>
@@ -202,7 +206,7 @@ export function Sidebar() {
               <Search size={14} style={{ color: 'var(--color-text-tertiary)' }} />
               <input
                 type="text"
-                placeholder="Search chats..."
+                placeholder={t('chat.sidebar.searchPlaceholder')}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 className="flex-1 bg-transparent outline-none text-sm"

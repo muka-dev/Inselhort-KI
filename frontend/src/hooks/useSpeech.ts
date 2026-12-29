@@ -1,5 +1,6 @@
 import { useState, useCallback, useRef, useEffect } from 'react';
 import { transcribeAudio, fetchSpeechHealth } from '../lib/api';
+import { t } from '../i18n';
 
 export type SpeechState = 'idle' | 'recording' | 'transcribing';
 
@@ -70,7 +71,7 @@ export function useSpeech() {
           resolve(result.text);
         } catch (err) {
           setState('idle');
-          const msg = err instanceof Error ? err.message : 'Transcription failed';
+          const msg = err instanceof Error ? err.message : t('common.err.transcription');
           setError(msg);
           reject(err);
         }

@@ -24,6 +24,7 @@ from openjarvis.core.config import (
     detect_hardware,
     estimated_download_gb,
 )
+from openjarvis.server.storage_check import storage_status
 
 router = APIRouter(prefix="/v1/setup", tags=["setup-wizard"])
 
@@ -242,6 +243,12 @@ async def setup_state() -> Dict[str, Any]:
 @router.get("/hardware")
 async def setup_hardware() -> Dict[str, Any]:
     return _hardware_payload()
+
+
+@router.get("/storage")
+async def setup_storage() -> Dict[str, Any]:
+    """Nur lesend: Status der LUKS-Verschlüsselung des Datenträgers."""
+    return storage_status()
 
 
 @router.get("/models")

@@ -2,15 +2,16 @@ import { useEffect, useRef, useState } from 'react';
 import { Loader2, Check } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import { BRAND_NAME } from '../lib/brand';
+import { t, useT, type TKey } from '../i18n';
 
 // Wie lange der Start dauern darf, bevor wir einen Fehler zeigen (Backend + Modell brauchen ~2 Min.).
 export const STARTUP_TIMEOUT_MS = 4 * 60 * 1000;
 
 // Vor dem ersten Kontakt gibt es nur Wartezustände; wir behaupten nichts, was wir nicht prüfen.
 function waitingLabel(elapsedMs: number): string {
-  if (elapsedMs < 15_000) return `Booting up ${BRAND_NAME} …`;
-  if (elapsedMs < 60_000) return 'Starting local services …';
-  return 'Waiting for backend services — this can take a couple of minutes …';
+  if (elapsedMs < 15_000) return t('chat.startup.booting', { brand: BRAND_NAME });
+  if (elapsedMs < 60_000) return t('chat.startup.startingServices');
+  return t('chat.startup.waitingBackend');
 }
 
 async function probe(path: string, test?: (body: any) => boolean): Promise<boolean> {
@@ -25,21 +26,23 @@ async function probe(path: string, test?: (body: any) => boolean): Promise<boole
 }
 
 // Echte Prüfungen nach dem ersten Kontakt, jeweils mit ehrlichem Ergebnis.
-const CHECKS: { label: string; path: string; test?: (b: any) => boolean; miss: string }[] = [
-  { label: 'Loading configuration', path: '/v1/info', miss: 'Configuration not available yet' },
+const CHECKS: { label: TKey; done: TKey; path: string; test?: (b: any) => boolean; miss: TKey }[] = [
+  { label: 'chat.startup.checkConfig', done: 'chat.startup.doneConfig', path: '/v1/info', miss: 'chat.startup.missConfig' },
   {
-    label: 'Checking language model',
+    label: 'chat.startup.checkModel',
+    done: 'chat.startup.doneModel',
     path: '/v1/models',
     test: (b) => Array.isArray(b?.data) && b.data.length > 0,
-    miss: 'No model loaded yet',
+    miss: 'chat.startup.missModel',
   },
-  { label: 'Checking data sources', path: '/v1/connectors', miss: 'Data sources not available yet' },
+  { label: 'chat.startup.checkSources', done: 'chat.startup.doneSources', path: '/v1/connectors', miss: 'chat.startup.missSources' },
 ];
 
 type Phase = 'idle' | 'waiting' | 'checking' | 'error';
 
 /** Statusleiste für den Start. Zeigt Fehler erst nach STARTUP_TIMEOUT_MS oder wenn ein laufendes Backend ausfällt. */
 export function StartupStatus({ apiReachable, onChangeUrl }: { apiReachable: boolean | null; onChangeUrl: () => void }) {
+  const t = useT();
   const [phase, setPhase] = useState<Phase>('idle');
   const [text, setText] = useState('');
   const [done, setDone] = useState<string[]>([]);
@@ -70,15 +73,15 @@ export function StartupStatus({ apiReachable, onChangeUrl }: { apiReachable: boo
     let cancelled = false;
     (async () => {
       setPhase('checking');
-      setDone(['Backend connected']);
+      setDone([t('chat.startup.connected')]);
       for (const c of CHECKS) {
         if (cancelled) return;
-        setText(`${c.label} …`);
+        setText(`${t(c.label)} …`);
         const ok = await probe(c.path, c.test);
         if (cancelled) return;
-        setDone((d) => [...d, ok ? c.label.replace(/^(Loading|Checking)/, (m) => (m === 'Loading' ? 'Loaded' : 'Checked')) : c.miss]);
+        setDone((d) => [...d, ok ? t(c.done) : t(c.miss)]);
       }
-      setText('Ready');
+      setText(t('chat.startup.ready'));
       setTimeout(() => !cancelled && setPhase('idle'), 1500);
     })();
     return () => { cancelled = true; };
@@ -98,9 +101,9 @@ export function StartupStatus({ apiReachable, onChangeUrl }: { apiReachable: boo
         }}
       >
         <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ background: 'var(--color-error)' }} />
-        <span>{BRAND_NAME} backend not reachable</span>
+        <span>{t('chat.startup.unreachable', { brand: BRAND_NAME })}</span>
         <button onClick={onChangeUrl} className="text-sm underline cursor-pointer ml-auto shrink-0" style={{ color: 'var(--color-accent)' }}>
-          Change URL
+          {t('chat.startup.changeUrl')}
         </button>
       </div>
     );
@@ -117,7 +120,7 @@ export function StartupStatus({ apiReachable, onChangeUrl }: { apiReachable: boo
         color: 'var(--color-text)',
       }}
     >
-      {phase === 'checking' && text === 'Ready' ? (
+      {phase === 'checking' && text === t('chat.startup.ready') ? (
         <Check size={14} style={{ color: 'var(--color-accent)' }} />
       ) : (
         <Loader2 size={14} className="animate-spin shrink-0" style={{ color: 'var(--color-accent)' }} />
