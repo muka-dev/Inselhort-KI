@@ -17,6 +17,10 @@ Sukram entschieden hat. Die Entscheidungen stammen aus seiner Antwort vom 29.12.
    wird eine zufällige ID einmal im Konfigurationsordner abgelegt (`machine-id`).
    Sie ersetzt den MAC-Fallback.
 
+- **Windows-Netzsperre (PR 44):** `deploy/windows/egress-firewall.ps1` blockt alle IP-Protokolle
+  außer TCP, UDP und ICMP, je Protokollnummer eine Regel (wie `policy drop` unter Linux).
+  Ungetestet auf Windows.
+
 ## Achtung bei Umstellung (Punkt 3)
 
 Ein Tresor, der bisher über eine MAC-Adresse gebunden war, sieht danach einen anderen
