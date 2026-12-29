@@ -62,7 +62,27 @@ def _machine_id() -> str:
                     return val
     except Exception:  # noqa: BLE001 - Fallback unten
         pass
-    return f"mac:{uuid.getnode():012x}"
+    return _stored_id()
+
+
+def _stored_id() -> str:
+    """Zufällige, einmal gespeicherte ID, wenn das System keine Maschinen-ID hat.
+    Ersetzt den MAC-Fallback: MAC-Adressen wechseln oft, und Container teilen sie."""
+    from openjarvis.core.paths import get_config_dir
+
+    path = get_config_dir() / "machine-id"
+    try:
+        val = path.read_text(encoding="ascii").strip()
+    except OSError:
+        val = ""
+    if not val:
+        val = uuid.uuid4().hex
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(val, encoding="ascii")
+        except OSError:
+            return f"mac:{uuid.getnode():012x}"  # nicht speicherbar: alter Notbehelf
+    return f"rand:{val}"
 
 
 def host_fingerprint() -> str:

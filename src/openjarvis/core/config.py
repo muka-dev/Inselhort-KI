@@ -1481,6 +1481,8 @@ class LoginConfig:
     enabled: bool = False
     session_hours: float = 8
     idle_minutes: float = 30
+    # Proxy-IPs, deren X-Forwarded-Proto gilt. Sonst zählt nur die echte Verbindung.
+    trusted_proxies: list[str] = field(default_factory=list)
 
 
 @dataclass(slots=True)
