@@ -553,6 +553,7 @@ def create_app(
             app,
             session_hours=getattr(_login_cfg, "session_hours", 8),
             idle_minutes=getattr(_login_cfg, "idle_minutes", 30),
+            trusted_proxies=getattr(_login_cfg, "trusted_proxies", []),
         )
 
     # API key / session authentication middleware

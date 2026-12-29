@@ -10,7 +10,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from typing import Any, Callable
+from typing import Any, Callable, Iterable
 
 from fastapi import APIRouter, FastAPI, Request
 from fastapi.responses import JSONResponse
@@ -44,8 +44,14 @@ def _fail(status: int = 401, message: str = FAIL_MESSAGE, **headers: str):
 
 
 def _is_https(request: Request) -> bool:
+    if request.url.scheme == "https":
+        return True
+    # X-Forwarded-Proto nur von einem ausdrücklich vertrauten Proxy glauben.
+    peer = request.client.host if request.client else ""
+    if peer not in request.app.state.login_trusted_proxies:
+        return False
     proto = request.headers.get("x-forwarded-proto", "").split(",")[0].strip().lower()
-    return request.url.scheme == "https" or proto == "https"
+    return proto == "https"
 
 
 def _normalize_code(code: str) -> str:
@@ -97,6 +103,13 @@ async def login(request: Request):
     # Schlüssel der Sperre: Benutzername; ungültige Namen teilen sich einen Eimer,
     # damit der Speicher nicht mit Zufallsnamen wächst.
     key = username if accounts.valid_username(username) else "\0ungültig"
+    # Zweite Grenze je Absender-IP (8 Fehlversuche), damit das Ausprobieren vieler
+    # Namen nicht unbegrenzt läuft. Hinter einem Proxy teilen sich alle Nutzer eine IP.
+    ip_key = "ip:" + (request.client.host if request.client else "?")
+    ip_throttle: LoginThrottle = request.app.state.login_ip_throttle
+    ip_remaining = ip_throttle.reserve(ip_key, now=now)
+    if ip_remaining:
+        return _fail(429, LOCK_MESSAGE, **{"Retry-After": str(ip_remaining)})
 
     # Versuch VOR dem Hashen buchen (atomar), bei Sperre sofort 429.
     remaining = throttle.reserve(key, now=now)
@@ -117,6 +130,7 @@ async def login(request: Request):
         return _fail()
 
     throttle.reset(key)
+    ip_throttle.reset(ip_key)
     sessions: SessionStore = request.app.state.login_sessions
     token = sessions.create(username, now=now)
     # Nur die erfolgreiche Anmeldung zählt für die Auto-Sperre, nie ein Fehlversuch.
@@ -168,6 +182,7 @@ def install_login(
     session_hours: float = 8,
     idle_minutes: float = 30,
     clock: Callable[[], float] | None = None,
+    trusted_proxies: Iterable[str] = (),
 ) -> SessionStore:
     """Sitzungsspeicher, Sperre und Routen an die App hängen."""
     clock = clock or time.time
@@ -179,6 +194,8 @@ def install_login(
     )
     app.state.login_sessions = store
     app.state.login_throttle = LoginThrottle(clock=clock)
+    app.state.login_ip_throttle = LoginThrottle(max_failures=8, clock=clock)
+    app.state.login_trusted_proxies = frozenset(trusted_proxies)
     app.state.login_clock = clock
     app.state.login_hash_sem = asyncio.Semaphore(2)
     app.include_router(router)
