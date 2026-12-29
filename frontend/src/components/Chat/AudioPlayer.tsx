@@ -1,6 +1,7 @@
 import { useRef, useState, useEffect, useCallback } from 'react';
 import { Play, Pause, Volume2, Loader2, AlertCircle } from 'lucide-react';
 import { loadAudioSource } from '../../lib/authenticated-audio';
+import { useT } from '../../i18n';
 
 interface AudioPlayerProps {
   src: string;
@@ -14,6 +15,7 @@ function formatTime(seconds: number): string {
 }
 
 export function AudioPlayer({ src }: AudioPlayerProps) {
+  const t = useT();
   const audioRef = useRef<HTMLAudioElement>(null);
   const [playing, setPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
@@ -76,7 +78,7 @@ export function AudioPlayer({ src }: AudioPlayerProps) {
     };
     const onError = () => {
       setPlaying(false);
-      setError('Playback failed');
+      setError(t('chat.audio.playbackFailed'));
     };
 
     el.addEventListener('timeupdate', onTime);
@@ -115,7 +117,7 @@ export function AudioPlayer({ src }: AudioPlayerProps) {
       <button
         onClick={toggle}
         disabled={loading || !!error}
-        aria-label={playing ? 'Pause' : 'Play'}
+        aria-label={playing ? t('chat.audio.pause') : t('chat.audio.play')}
         className="flex items-center justify-center w-9 h-9 rounded-full transition-colors shrink-0 disabled:opacity-50 disabled:cursor-not-allowed"
         style={{
           background: 'var(--color-accent)',
@@ -141,14 +143,14 @@ export function AudioPlayer({ src }: AudioPlayerProps) {
             className="text-xs font-medium"
             style={{ color: 'var(--color-text-secondary)' }}
           >
-            Morning Digest
+            {t('chat.audio.title')}
           </span>
           {error && (
             <span
               className="text-xs text-red-500 truncate"
               title={error}
             >
-              (Playback unavailable)
+              {t('chat.audio.unavailable')}
             </span>
           )}
         </div>

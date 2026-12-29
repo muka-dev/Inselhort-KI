@@ -9,6 +9,8 @@ import pytest
 
 from openjarvis.core.registry import ToolRegistry
 
+pytestmark = pytest.mark.usefixtures("ssrf_check_offline")
+
 # ---------------------------------------------------------------------------
 # Helpers — mock the _session before importing tools
 # ---------------------------------------------------------------------------

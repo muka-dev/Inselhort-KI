@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import type React from 'react';
 import { invoke } from '@tauri-apps/api/core';
+import { useT } from '../../i18n';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -215,6 +216,7 @@ function formatUptime(seconds: number): string {
 // ---------------------------------------------------------------------------
 
 export function AdminPanel({ apiUrl }: { apiUrl: string }) {
+  const t = useT();
   const [healthy, setHealthy] = useState<boolean | null>(null);
   const [serverInfo, setServerInfo] = useState<ServerInfo | null>(null);
   const [agents, setAgents] = useState<AgentInfo[]>([]);
@@ -304,7 +306,7 @@ export function AdminPanel({ apiUrl }: { apiUrl: string }) {
   if (loading) {
     return (
       <div style={styles.container}>
-        <div style={styles.loading}>Loading system status...</div>
+        <div style={styles.loading}>{t('desktop.admin.loading')}</div>
       </div>
     );
   }
@@ -317,18 +319,18 @@ export function AdminPanel({ apiUrl }: { apiUrl: string }) {
         : styles.healthDotUnhealthy;
 
   const healthLabel =
-    healthy === null ? 'Unknown' : healthy ? 'Healthy' : 'Unhealthy';
+    healthy === null ? t('desktop.admin.unknown') : healthy ? t('desktop.admin.healthy') : t('desktop.admin.unhealthy');
 
   return (
     <div style={styles.container}>
-      <div style={styles.header}>Admin Panel</div>
+      <div style={styles.header}>{t('desktop.admin.title')}</div>
 
       {error && <div style={styles.error}>{error}</div>}
 
       <div style={styles.grid}>
         {/* Health & Engine */}
         <div style={styles.card}>
-          <div style={styles.cardTitle}>System Health</div>
+          <div style={styles.cardTitle}>{t('desktop.admin.health')}</div>
           <div style={{ ...styles.row, marginBottom: 8 }}>
             <div style={styles.healthStatus}>
               <span style={{ ...styles.healthDot, ...healthDotStyle }} />
@@ -336,36 +338,36 @@ export function AdminPanel({ apiUrl }: { apiUrl: string }) {
             </div>
           </div>
           <div style={styles.row}>
-            <span style={styles.label}>Engine</span>
-            <span style={styles.value}>{serverInfo?.engine || 'N/A'}</span>
+            <span style={styles.label}>{t('desktop.admin.engine')}</span>
+            <span style={styles.value}>{serverInfo?.engine || t('desktop.common.na')}</span>
           </div>
           <div style={styles.row}>
-            <span style={styles.label}>Model</span>
-            <span style={styles.value}>{serverInfo?.model || 'N/A'}</span>
+            <span style={styles.label}>{t('desktop.admin.model')}</span>
+            <span style={styles.value}>{serverInfo?.model || t('desktop.common.na')}</span>
           </div>
           <div style={styles.row}>
-            <span style={styles.label}>Agent</span>
-            <span style={styles.value}>{serverInfo?.agent || 'N/A'}</span>
+            <span style={styles.label}>{t('desktop.admin.agent')}</span>
+            <span style={styles.value}>{serverInfo?.agent || t('desktop.common.na')}</span>
           </div>
         </div>
 
         {/* System Info */}
         <div style={styles.card}>
-          <div style={styles.cardTitle}>System Info</div>
+          <div style={styles.cardTitle}>{t('desktop.admin.info')}</div>
           <div style={styles.row}>
-            <span style={styles.label}>Version</span>
+            <span style={styles.label}>{t('desktop.admin.version')}</span>
             <span style={styles.value}>{serverInfo?.version || '0.1.0'}</span>
           </div>
           <div style={styles.row}>
-            <span style={styles.label}>Uptime</span>
+            <span style={styles.label}>{t('desktop.admin.uptime')}</span>
             <span style={styles.value}>
               {serverInfo?.uptime_seconds !== undefined
                 ? formatUptime(serverInfo.uptime_seconds)
-                : 'N/A'}
+                : t('desktop.common.na')}
             </span>
           </div>
           <div style={styles.row}>
-            <span style={styles.label}>API URL</span>
+            <span style={styles.label}>{t('desktop.admin.apiUrl')}</span>
             <span style={styles.value}>{apiUrl}</span>
           </div>
 
@@ -380,7 +382,7 @@ export function AdminPanel({ apiUrl }: { apiUrl: string }) {
               onClick={handleStart}
               disabled={commandRunning}
             >
-              Start Server
+              {t('desktop.admin.start')}
             </button>
             <button
               style={{
@@ -391,7 +393,7 @@ export function AdminPanel({ apiUrl }: { apiUrl: string }) {
               onClick={handleStop}
               disabled={commandRunning}
             >
-              Stop Server
+              {t('desktop.admin.stop')}
             </button>
           </div>
 
@@ -404,14 +406,14 @@ export function AdminPanel({ apiUrl }: { apiUrl: string }) {
       {/* Agent Registry */}
       {agents.length > 0 && (
         <div style={styles.card}>
-          <div style={styles.cardTitle}>Agent Registry ({agents.length})</div>
+          <div style={styles.cardTitle}>{t('desktop.admin.registry', { count: agents.length })}</div>
           <table style={styles.agentTable}>
             <thead>
               <tr>
-                <th style={styles.th}>Name</th>
-                <th style={styles.th}>Key</th>
-                <th style={styles.th}>Tools</th>
-                <th style={styles.th}>Description</th>
+                <th style={styles.th}>{t('desktop.admin.colName')}</th>
+                <th style={styles.th}>{t('desktop.admin.colKey')}</th>
+                <th style={styles.th}>{t('desktop.admin.colTools')}</th>
+                <th style={styles.th}>{t('desktop.admin.colDescription')}</th>
               </tr>
             </thead>
             <tbody>
@@ -428,7 +430,7 @@ export function AdminPanel({ apiUrl }: { apiUrl: string }) {
                         ...(agent.accepts_tools ? styles.badgeTrue : styles.badgeFalse),
                       }}
                     >
-                      {agent.accepts_tools ? 'Yes' : 'No'}
+                      {agent.accepts_tools ? t('common.yes') : t('common.no')}
                     </span>
                   </td>
                   <td style={{ ...styles.td, color: '#a6adc8', fontSize: 12 }}>
@@ -443,9 +445,9 @@ export function AdminPanel({ apiUrl }: { apiUrl: string }) {
 
       {agents.length === 0 && !loading && (
         <div style={styles.card}>
-          <div style={styles.cardTitle}>Agent Registry</div>
+          <div style={styles.cardTitle}>{t('desktop.admin.registryEmpty')}</div>
           <div style={{ color: '#a6adc8', fontSize: 13, padding: '8px 0' }}>
-            No agents registered or server not reachable.
+            {t('desktop.admin.noAgents')}
           </div>
         </div>
       )}

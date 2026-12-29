@@ -15,6 +15,8 @@ import { SetupPage } from './pages/SetupPage';
 import { LoginPage } from './pages/LoginPage';
 import { RequireLogin } from './components/RequireLogin';
 import { fetchSetupState } from './lib/setup-api';
+import { fetchAuthStatus } from './lib/passkey-api';
+import { PasskeyLogin } from './components/PasskeyLogin';
 import { Toaster } from './components/ui/sonner';
 import { useAppStore } from './lib/store';
 import { fetchModels, fetchServerInfo, fetchSavings, submitSavings, isTauri } from './lib/api';
@@ -26,6 +28,13 @@ import { offerAnalyticsChoice } from './lib/analytics-invitation';
 
 export default function App() {
   const [setupDone, setSetupDone] = useState(!isTauri());
+  // inselhort: Anmeldesperre, wenn der Server eine Anmeldung verlangt und keine Sitzung besteht.
+  const [locked, setLocked] = useState(false);
+  useEffect(() => {
+    fetchAuthStatus()
+      .then((st) => setLocked(st.login_required && !st.authenticated))
+      .catch(() => setLocked(false));
+  }, []);
   const handleSetupReady = useCallback(() => {
     setSetupDone(true);
     // Only fire once per install — guard against setup screen re-appearing
@@ -217,6 +226,10 @@ export default function App() {
 
   if (!setupDone) {
     return <SetupScreen onReady={handleSetupReady} />;
+  }
+
+  if (locked) {
+    return <PasskeyLogin />;
   }
 
   return (

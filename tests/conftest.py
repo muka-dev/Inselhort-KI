@@ -393,3 +393,19 @@ def _restricted_tools_unlocked(request, monkeypatch):
     from openjarvis.security import restricted_tools
 
     monkeypatch.setattr(restricted_tools, "restricted_unlocked", lambda **_: True)
+
+
+@pytest.fixture
+def ssrf_check_offline(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Stub the SSRF guard for tests whose HTTP/browser layer is already mocked.
+
+    The guard fails closed on hosts it cannot resolve, so sandboxes without
+    DNS blocked tests that never reach the network. Only use this where the
+    SSRF check is not under test; tests/security covers the guard itself.
+    """
+
+    def _allow(url: str):
+        return None
+
+    monkeypatch.setattr("openjarvis.security.ssrf.check_ssrf", _allow)
+    monkeypatch.setattr("openjarvis.tools.web_search.check_ssrf", _allow)

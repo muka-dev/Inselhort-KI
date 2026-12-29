@@ -1,5 +1,6 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { motion } from 'motion/react';
+import { useT, type TKey } from '../i18n';
 import { useAppStore } from '../lib/store';
 import {
   fetchManagedAgents,
@@ -42,6 +43,7 @@ function InlineConnectForm({
   disabled?: boolean;
   onSubmit: (req: ConnectRequest) => void;
 }) {
+  const t = useT();
   const [inputs, setInputs] = useState<Record<string, string>>(() =>
     Object.fromEntries(fields.map((field) => [field.name, field.defaultValue || ''])),
   );
@@ -128,7 +130,7 @@ function InlineConnectForm({
           cursor: submitDisabled ? 'default' : 'pointer',
         }}
       >
-        Connect
+        {t('datasources.form.connect')}
       </button>
     </div>
   );
@@ -161,6 +163,7 @@ function GenericConnectPanel({
   onConnect: (req: ConnectRequest) => void;
   onOAuthStart: () => void;
 }) {
+  const t = useT();
   const [oauthSetup, setOauthSetup] = useState<OAuthSetupInfo | null>(null);
   const [feedUrls, setFeedUrls] = useState('');
 
@@ -187,7 +190,7 @@ function GenericConnectPanel({
       return (
         <div>
           <div style={{ fontSize: 12, color: 'var(--color-text-secondary)', marginBottom: 10 }}>
-            Add one RSS or Atom feed URL per line.
+            {t('datasources.generic.rss_hint')}
           </div>
           <textarea
             value={feedUrls}
@@ -201,7 +204,7 @@ function GenericConnectPanel({
             disabled={loading || disabled || feeds.length === 0}
             style={{ width: '100%', padding: 8, background: loading || disabled || feeds.length === 0 ? 'var(--color-disabled-bg)' : 'var(--color-accent-purple)', color: 'var(--color-on-accent)', border: 'none', borderRadius: 6, fontSize: 12, cursor: loading || disabled || feeds.length === 0 ? 'default' : 'pointer' }}
           >
-            {loading ? 'Connecting...' : 'Save feeds'}
+            {loading ? t('datasources.generic.connecting') : t('datasources.generic.save_feeds')}
           </button>
         </div>
       );
@@ -209,8 +212,7 @@ function GenericConnectPanel({
     return (
       <div>
         <div style={{ fontSize: 12, color: 'var(--color-text-secondary)', marginBottom: 10 }}>
-          {displayName} reads data directly from this device. Grant access if
-          prompted, then connect.
+          {t('datasources.generic.local_hint', { name: displayName })}
         </div>
         <button
           onClick={() => onConnect({})}
@@ -223,7 +225,7 @@ function GenericConnectPanel({
             cursor: loading || disabled ? 'default' : 'pointer',
           }}
         >
-          {loading ? 'Connecting...' : `Connect ${displayName}`}
+          {loading ? t('datasources.generic.connecting') : t('datasources.generic.connect_named', { name: displayName })}
         </button>
       </div>
     );
@@ -233,15 +235,15 @@ function GenericConnectPanel({
     return (
       <div>
         <div style={{ fontSize: 12, color: 'var(--color-text-secondary)', marginBottom: 10 }}>
-          Enter your {displayName} API token.
+          {t('datasources.generic.token_hint', { name: displayName })}
         </div>
         <InlineConnectForm
           fields={connectorId === 'weather'
             ? [
-                { name: 'token', placeholder: 'OpenWeather API key', type: 'password' },
-                { name: 'location', placeholder: 'City, country (for example: Boston,US)', type: 'text' },
+                { name: 'token', placeholder: t('datasources.generic.weather_key'), type: 'password' },
+                { name: 'location', placeholder: t('datasources.generic.weather_location'), type: 'text' },
               ]
-            : [{ name: 'token', placeholder: `${displayName} API token`, type: 'password' }]}
+            : [{ name: 'token', placeholder: t('datasources.generic.token_placeholder', { name: displayName }), type: 'password' }]}
           loading={loading}
           disabled={disabled}
           onSubmit={onConnect}
@@ -255,8 +257,9 @@ function GenericConnectPanel({
     return (
       <div>
         <div style={{ fontSize: 12, color: 'var(--color-text-secondary)', marginBottom: 10 }}>
-          OAuth app credentials are already configured. Continue directly to
-          {oauthSetup.provider ? ` ${oauthSetup.provider}` : ' the provider'} sign-in.
+          {oauthSetup.provider
+            ? t('datasources.generic.oauth_ready_provider', { provider: oauthSetup.provider })
+            : t('datasources.generic.oauth_ready')}
         </div>
         <button
           onClick={onOAuthStart}
@@ -269,7 +272,7 @@ function GenericConnectPanel({
             cursor: loading || disabled ? 'default' : 'pointer',
           }}
         >
-          {loading ? 'Connecting...' : `Continue with ${oauthSetup.provider || displayName}`}
+          {loading ? t('datasources.generic.connecting') : t('datasources.generic.continue_with', { provider: oauthSetup.provider || displayName })}
         </button>
       </div>
     );
@@ -284,7 +287,7 @@ function GenericConnectPanel({
           borderRadius: 6, padding: 10, marginBottom: 10,
         }}>
           <div style={{ color: 'var(--color-accent-purple)', fontSize: 10, fontWeight: 600, marginBottom: 3 }}>
-            SETUP REQUIRED
+            {t('datasources.generic.setup_required')}
           </div>
           <div style={{ fontSize: 12, marginBottom: 6 }}>{oauthSetup.setup_hint}</div>
           <a
@@ -293,17 +296,17 @@ function GenericConnectPanel({
             rel="noopener noreferrer"
             style={{ color: 'var(--color-accent)', fontSize: 11, textDecoration: 'underline' }}
           >
-            Open developer dashboard &rarr;
+            {t('datasources.generic.open_dashboard')} &rarr;
           </a>
         </div>
       )}
       <div style={{ fontSize: 12, color: 'var(--color-text-secondary)', marginBottom: 10 }}>
-        Paste the Client ID and Client Secret from the app you created above.
+        {t('datasources.generic.paste_client')}
       </div>
       <InlineConnectForm
         fields={[
-          { name: 'email', placeholder: 'Client ID', type: 'text' },
-          { name: 'password', placeholder: 'Client Secret', type: 'password' },
+          { name: 'email', placeholder: t('datasources.oauth.client_id'), type: 'text' },
+          { name: 'password', placeholder: t('datasources.oauth.client_secret'), type: 'password' },
         ]}
         loading={loading}
         disabled={disabled}
@@ -319,7 +322,12 @@ function GenericConnectPanel({
 
 const ACCEPTED_EXTENSIONS = '.txt,.md,.pdf,.docx,.csv';
 
+function chunkCount(t: ReturnType<typeof useT>, n: number): string {
+  return n !== 1 ? t('datasources.unit.chunk.other', { count: n }) : t('datasources.unit.chunk.one', { count: n });
+}
+
 function UploadForm({ onDone }: { onDone?: () => void }) {
+  const t = useT();
   const [tab, setTab] = useState<'paste' | 'upload'>('paste');
   const [title, setTitle] = useState('');
   const [content, setContent] = useState('');
@@ -341,15 +349,15 @@ function UploadForm({ onDone }: { onDone?: () => void }) {
       });
       if (!res.ok) {
         const err = await res.json().catch(() => ({ detail: res.statusText }));
-        throw new Error(err.detail || `Upload failed: ${res.status}`);
+        throw new Error(err.detail || t('datasources.upload.failed_status', { status: res.status }));
       }
       const data = await res.json();
-      setResult(`Added ${data.chunks_added} chunk${data.chunks_added !== 1 ? 's' : ''} to knowledge base`);
+      setResult(t('datasources.upload.added_to_kb', { chunks: chunkCount(t, data.chunks_added) }));
       setTitle('');
       setContent('');
       onDone?.();
     } catch (err: any) {
-      setError(err.message || 'Upload failed');
+      setError(err.message || t('datasources.upload.failed'));
     } finally {
       setBusy(false);
     }
@@ -372,15 +380,18 @@ function UploadForm({ onDone }: { onDone?: () => void }) {
       });
       if (!res.ok) {
         const err = await res.json().catch(() => ({ detail: res.statusText }));
-        throw new Error(err.detail || `Upload failed: ${res.status}`);
+        throw new Error(err.detail || t('datasources.upload.failed_status', { status: res.status }));
       }
       const data = await res.json();
-      setResult(`Added ${data.chunks_added} chunk${data.chunks_added !== 1 ? 's' : ''} from ${files.length} file${files.length !== 1 ? 's' : ''}`);
+      setResult(t('datasources.upload.added_from_files', {
+        chunks: chunkCount(t, data.chunks_added),
+        files: files.length !== 1 ? t('datasources.unit.file.other', { count: files.length }) : t('datasources.unit.file.one', { count: files.length }),
+      }));
       setFiles([]);
       setTitle('');
       onDone?.();
     } catch (err: any) {
-      setError(err.message || 'Upload failed');
+      setError(err.message || t('datasources.upload.failed'));
     } finally {
       setBusy(false);
     }
@@ -409,10 +420,10 @@ function UploadForm({ onDone }: { onDone?: () => void }) {
       <div style={{ display: 'flex', gap: 4, marginBottom: 10,
         background: 'var(--color-bg)', borderRadius: 6, padding: 2 }}>
         <button style={tabStyle(tab === 'paste')} onClick={() => setTab('paste')}>
-          Paste Text
+          {t('datasources.upload.tab_paste')}
         </button>
         <button style={tabStyle(tab === 'upload')} onClick={() => setTab('upload')}>
-          Upload Files
+          {t('datasources.upload.tab_upload')}
         </button>
       </div>
 
@@ -420,7 +431,7 @@ function UploadForm({ onDone }: { onDone?: () => void }) {
       <input
         value={title}
         onChange={(e) => setTitle(e.target.value)}
-        placeholder="Title (optional)"
+        placeholder={t('datasources.upload.title_placeholder')}
         style={inputStyle}
       />
 
@@ -429,7 +440,7 @@ function UploadForm({ onDone }: { onDone?: () => void }) {
           <textarea
             value={content}
             onChange={(e) => setContent(e.target.value)}
-            placeholder="Paste your text here..."
+            placeholder={t('datasources.upload.text_placeholder')}
             rows={6}
             style={{
               ...inputStyle,
@@ -448,7 +459,7 @@ function UploadForm({ onDone }: { onDone?: () => void }) {
               borderRadius: 6, fontSize: 12, cursor: 'pointer',
             }}
           >
-            {busy ? 'Adding...' : 'Add to Knowledge Base'}
+            {busy ? t('datasources.upload.adding') : t('datasources.upload.add')}
           </button>
         </>
       )}
@@ -480,7 +491,7 @@ function UploadForm({ onDone }: { onDone?: () => void }) {
               borderRadius: 6, fontSize: 12, cursor: 'pointer',
             }}
           >
-            {busy ? 'Uploading...' : 'Upload & Index'}
+            {busy ? t('datasources.upload.uploading') : t('datasources.upload.upload_index')}
           </button>
         </>
       )}
@@ -553,6 +564,7 @@ function GmailOAuthAdvanced({
   disabled?: boolean;
   onConnect: (req: ConnectRequest) => void;
 }) {
+  const t = useT();
   const [open, setOpen] = useState(false);
   return (
     <div style={{ marginTop: 12 }}>
@@ -571,7 +583,7 @@ function GmailOAuthAdvanced({
           textDecoration: 'underline',
         }}
       >
-        {open ? 'Hide advanced' : 'Advanced: Connect with Google OAuth'}
+        {open ? t('datasources.gmail.hide_advanced') : t('datasources.gmail.show_advanced')}
       </button>
       {open && (
         <div
@@ -584,22 +596,21 @@ function GmailOAuthAdvanced({
           }}
         >
           <div style={{ fontSize: 11, color: 'var(--color-text-tertiary)', marginBottom: 8 }}>
-            For developers with an existing Google Cloud project. Enable the
-            Gmail API and create a Desktop OAuth client at{' '}
+            {t('datasources.gmail.dev_a')}{' '}
             <a
               href="https://console.cloud.google.com/apis/credentials"
               target="_blank"
               rel="noopener noreferrer"
               style={{ color: 'var(--color-accent)', textDecoration: 'underline' }}
             >
-              Google Cloud Credentials →
+              {t('datasources.gmail.dev_link')} →
             </a>{' '}
-            then paste the Client ID and Client Secret below.
+            {t('datasources.gmail.dev_b')}
           </div>
           <InlineConnectForm
             fields={[
-              { name: 'email', placeholder: 'Client ID', type: 'text' },
-              { name: 'password', placeholder: 'Client Secret', type: 'password' },
+              { name: 'email', placeholder: t('datasources.oauth.client_id'), type: 'text' },
+              { name: 'password', placeholder: t('datasources.oauth.client_secret'), type: 'password' },
             ]}
             loading={loading}
             disabled={disabled}
@@ -616,38 +627,38 @@ function GmailOAuthAdvanced({
 // ---------------------------------------------------------------------------
 
 // Sync status display component with progress bar
-function formatTimeAgo(iso: string | null | undefined): string | null {
+function formatTimeAgo(iso: string | null | undefined, tr: ReturnType<typeof useT>): string | null {
   if (!iso) return null;
   const t = new Date(iso).getTime();
   if (Number.isNaN(t)) return null;
   const diffSec = (Date.now() - t) / 1000;
-  if (diffSec < 30) return 'just now';
-  if (diffSec < 60) return 'less than a min ago';
+  if (diffSec < 30) return tr('datasources.time.just_now');
+  if (diffSec < 60) return tr('datasources.time.less_than_min');
   if (diffSec < 3600) {
     const m = Math.round(diffSec / 60);
-    return `${m} min${m === 1 ? '' : 's'} ago`;
+    return m === 1 ? tr('datasources.time.min.one', { n: m }) : tr('datasources.time.min.other', { n: m });
   }
   if (diffSec < 86400) {
     const h = Math.round(diffSec / 3600);
-    return `${h} hr${h === 1 ? '' : 's'} ago`;
+    return h === 1 ? tr('datasources.time.hr.one', { n: h }) : tr('datasources.time.hr.other', { n: h });
   }
   const d = Math.round(diffSec / 86400);
-  return `${d} day${d === 1 ? '' : 's'} ago`;
+  return d === 1 ? tr('datasources.time.day.one', { n: d }) : tr('datasources.time.day.other', { n: d });
 }
 
 /** Render how far back the corpus extends, given the oldest indexed
  *  item's timestamp. Returns null when there isn't enough data yet. */
-function formatBacklogRange(iso: string | null | undefined): string | null {
+function formatBacklogRange(iso: string | null | undefined, tr: ReturnType<typeof useT>): string | null {
   if (!iso) return null;
   const t = new Date(iso).getTime();
   if (Number.isNaN(t)) return null;
   const days = (Date.now() - t) / 86400_000;
-  if (days < 7) return 'past few days';
-  if (days < 30) return 'past month';
-  if (days < 90) return 'past 3 months';
-  if (days < 365) return 'past year';
+  if (days < 7) return tr('datasources.range.few_days');
+  if (days < 30) return tr('datasources.range.month');
+  if (days < 90) return tr('datasources.range.3_months');
+  if (days < 365) return tr('datasources.range.year');
   const years = Math.round(days / 365);
-  return `past ${years} year${years === 1 ? '' : 's'}`;
+  return years === 1 ? tr('datasources.range.years.one', { n: years }) : tr('datasources.range.years.other', { n: years });
 }
 
 export function SyncStatusDisplay({
@@ -665,6 +676,7 @@ export function SyncStatusDisplay({
   disabled?: boolean;
   onSyncTriggered: () => void;
 }) {
+  const t = useT();
   const [syncing, setSyncing] = useState(false);
   const [syncError, setSyncError] = useState('');
 
@@ -676,7 +688,7 @@ export function SyncStatusDisplay({
       await triggerSync(connectorId);
       onSyncTriggered();
     } catch (err: any) {
-      setSyncError(err.message || 'Sync failed');
+      setSyncError(err.message || t('datasources.sync.failed'));
     } finally {
       setSyncing(false);
     }
@@ -689,10 +701,10 @@ export function SyncStatusDisplay({
     return (
       <div>
         <div style={{ fontSize: 12, color: 'var(--color-warning)', marginBottom: 4 }}>
-          Disconnect pending — waiting for the active sync to stop.
+          {t('datasources.sync.disconnect_pending')}
         </div>
         <div style={{ fontSize: 10.5, color: 'var(--color-text-tertiary)' }}>
-          Indexed data will be cleaned up before this source disconnects.
+          {t('datasources.sync.cleanup_notice')}
         </div>
       </div>
     );
@@ -703,7 +715,7 @@ export function SyncStatusDisplay({
     return (
       <div>
         <div style={{ fontSize: 12, color: 'var(--color-error)', marginBottom: 4 }}>
-          Error: {sync.error}
+          {t('common.error')}: {sync.error}
         </div>
         <button
           onClick={handleSync}
@@ -715,7 +727,7 @@ export function SyncStatusDisplay({
             cursor: syncing || disabled ? 'default' : 'pointer', fontWeight: 600,
             opacity: syncing || disabled ? 0.5 : 1,
           }}
-        >{syncing ? 'Retrying...' : 'Retry Sync'}</button>
+        >{syncing ? t('datasources.sync.retrying') : t('datasources.sync.retry')}</button>
       </div>
     );
   }
@@ -726,7 +738,7 @@ export function SyncStatusDisplay({
   // both the syncing and idle branches need to display consistently.
   const totalIndexed = sync?.items_synced ?? chunks;
   const itemsTotal = sync?.items_total ?? 0;
-  const backlogRange = formatBacklogRange(sync?.oldest_item_date);
+  const backlogRange = formatBacklogRange(sync?.oldest_item_date, t);
   // "Complete inbox" — the user has indexed everything reachable. Only
   // surface this label when idle (during a sync we always show how far
   // back we've gotten so far).
@@ -735,11 +747,11 @@ export function SyncStatusDisplay({
 
   // Actively syncing — single status line + reassurance line.
   if (sync?.state === 'syncing' || syncing) {
-    const rangeLabel = backlogRange ?? 'building corpus';
+    const rangeLabel = backlogRange ?? t('datasources.sync.building_corpus');
     return (
       <div>
         <div style={{ fontSize: 11, color: 'var(--color-warning)', marginBottom: 4 }}>
-          Indexed{' '}
+          {t('datasources.sync.indexed')}{' '}
           <span key={totalIndexed} className="sync-bump">
             {totalIndexed.toLocaleString()} {unitLabel}
           </span>{' '}
@@ -747,11 +759,11 @@ export function SyncStatusDisplay({
             ({rangeLabel})
           </span>{' '}
           <span style={{ color: 'var(--color-text-tertiary)' }}>
-            · Still indexing…
+            · {t('datasources.sync.still_indexing')}
           </span>
         </div>
         <div style={{ fontSize: 10.5, color: 'var(--color-text-tertiary)' }}>
-          Deep Research available now · results improve as more {unitLabel} are indexed
+          {t('datasources.sync.deep_research', { unit: unitLabel })}
         </div>
       </div>
     );
@@ -760,15 +772,15 @@ export function SyncStatusDisplay({
   // Idle — already has indexed items: show the corpus size + range or
   // "complete inbox" label, plus how long ago we last refreshed it.
   if (totalIndexed > 0) {
-    const lastSyncLabel = formatTimeAgo(sync?.last_sync);
+    const lastSyncLabel = formatTimeAgo(sync?.last_sync, t);
     const rangeLabel = isComplete
-      ? 'complete inbox'
+      ? t('datasources.sync.complete_inbox')
       : backlogRange;
     return (
       <div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <span style={{ fontSize: 12, color: 'var(--color-success)' }}>
-            Indexed {totalIndexed.toLocaleString()} {unitLabel}
+            {t('datasources.sync.indexed')} {totalIndexed.toLocaleString()} {unitLabel}
             {rangeLabel && (
               <span style={{ color: 'var(--color-text-tertiary)' }}>
                 {' '}({rangeLabel})
@@ -776,7 +788,7 @@ export function SyncStatusDisplay({
             )}
             {lastSyncLabel && (
               <span style={{ color: 'var(--color-text-tertiary)' }}>
-                {' · '}Last synced {lastSyncLabel}
+                {' · '}{t('datasources.sync.last_synced', { time: lastSyncLabel })}
               </span>
             )}
           </span>
@@ -792,7 +804,7 @@ export function SyncStatusDisplay({
               cursor: syncing || disabled ? 'default' : 'pointer',
               opacity: syncing || disabled ? 0.5 : 1,
             }}
-          >{syncing ? '...' : 'Re-sync'}</button>
+          >{syncing ? '...' : t('datasources.sync.resync')}</button>
         </div>
         {syncError && (
           <div style={{ fontSize: 11, color: 'var(--color-error)', marginTop: 4 }}>
@@ -810,8 +822,8 @@ export function SyncStatusDisplay({
       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
         <span style={{ fontSize: 12, color: 'var(--color-text-tertiary)' }}>
           {hasSynced
-            ? `Synced — 0 ${unitLabel} found`
-            : 'Connected — not synced yet'}
+            ? t('datasources.sync.synced_none', { unit: unitLabel })
+            : t('datasources.sync.not_synced')}
         </span>
         <button
           onClick={handleSync}
@@ -823,11 +835,11 @@ export function SyncStatusDisplay({
             cursor: syncing || disabled ? 'default' : 'pointer', fontWeight: 600,
             opacity: syncing || disabled ? 0.5 : 1,
           }}
-        >{syncing ? 'Syncing...' : hasSynced ? 'Re-sync' : 'Sync Now'}</button>
+        >{syncing ? t('datasources.sync.syncing') : hasSynced ? t('datasources.sync.resync') : t('datasources.sync.sync_now')}</button>
       </div>
       {hasSynced && connectorId === 'slack' && (
         <div style={{ fontSize: 10, color: 'var(--color-text-tertiary)', marginTop: 4 }}>
-          Tip: invite the bot to channels with /invite @InselHort, then re-sync
+          {t('datasources.sync.slack_tip')}
         </div>
       )}
       {syncError && (
@@ -840,6 +852,7 @@ export function SyncStatusDisplay({
 }
 
 function DataSourcesSection() {
+  const t = useT();
   const cachedConnectors = useAppStore((s) => s.cachedConnectors);
   const setCachedConnectors = useAppStore((s) => s.setCachedConnectors);
   const connectors = cachedConnectors ?? [];
@@ -899,7 +912,8 @@ function DataSourcesSection() {
   }, [connectors, loadSyncStatuses]);
 
   const [connectingId, setConnectingId] = useState<string | null>(null);
-  const [connectStage, setConnectStage] = useState<string>('');
+  // Holds a translation key (rendered with t() at display time) so the progress logic does not depend on wording.
+  const [connectStage, setConnectStage] = useState<TKey | ''>('');
   const [connectError, setConnectError] = useState<string>('');
 
   useEffect(() => () => disconnectAbortRef.current?.abort(), []);
@@ -941,7 +955,7 @@ function DataSourcesSection() {
       if (!(err instanceof DOMException && err.name === 'AbortError')) {
         setDisconnectError({
           id,
-          message: err instanceof Error ? err.message : 'Disconnect failed',
+          message: err instanceof Error ? err.message : t('datasources.disconnect.failed_fallback'),
         });
       }
     } finally {
@@ -956,7 +970,7 @@ function DataSourcesSection() {
     if (loading || disconnectAbortRef.current) return;
     setLoading(true);
     setConnectingId(id);
-    setConnectStage('Connecting...');
+    setConnectStage('datasources.stage.connecting');
     setConnectError('');
     try {
       const resp = req === null ? null : await connectSource(id, req);
@@ -964,7 +978,7 @@ function DataSourcesSection() {
       // Ordner: jeder Pfad wird gespeichert und bekommt eine eigene Kachel
       // ("folder-<id>"); die Karte "folder" bleibt zum Hinzufügen stehen.
       if (id === 'folder') {
-        setConnectStage('Ordner gespeichert, Index wird aufgebaut...');
+        setConnectStage('datasources.stage.folder_saved');
         await new Promise((r) => setTimeout(r, 800));
         setExpandedId(null);
         await loadConnectors();
@@ -979,11 +993,11 @@ function DataSourcesSection() {
       // and wait for the callback to flip the connector to connected. Without
       // this the connector would stay "pending" forever — the exact #512 bug.
       if (req === null || resp?.status === 'oauth_required') {
-        setConnectStage('Opening provider sign-in...');
+        setConnectStage('datasources.stage.opening_signin');
         await startServerOAuth(id, resp?.oauth_start);
       }
 
-      setConnectStage('Connected! Starting sync...');
+      setConnectStage('datasources.stage.connected');
 
       // Wait for connector to show as connected
       for (let i = 0; i < 20; i++) {
@@ -1000,11 +1014,11 @@ function DataSourcesSection() {
           })));
           break;
         }
-        setConnectStage(i < 5 ? 'Authenticating...' : 'Waiting for connection...');
+        setConnectStage(i < 5 ? 'datasources.stage.authenticating' : 'datasources.stage.waiting');
       }
 
       // Trigger sync
-      setConnectStage('Syncing data...');
+      setConnectStage('datasources.stage.syncing');
       try {
         await triggerSync(id);
       } catch { /* sync may already be running */ }
@@ -1015,9 +1029,9 @@ function DataSourcesSection() {
       loadConnectors();
       loadSyncStatuses();
     } catch (err: any) {
-      let errorMsg = err.message || 'Connection failed';
+      let errorMsg = err.message || t('datasources.connect.failed');
       if (id === 'gmail_imap' && (errorMsg.includes('auth') || errorMsg.includes('credentials') || errorMsg.includes('LOGIN'))) {
-        errorMsg = 'Invalid credentials — make sure you\'re using an App Password (16 characters), not your regular Gmail password.';
+        errorMsg = t('datasources.connect.invalid_credentials');
       }
       setConnectError(errorMsg);
       setConnectStage('');
@@ -1056,7 +1070,7 @@ function DataSourcesSection() {
   const connected = unifiedConnectors.filter((c) => c.connected && !isSourceHidden(c.connector_id));
   const notConnectedBase = unifiedConnectors.filter((c) => !c.connected && isSourceVisible(c.connector_id));
   // Always show the upload card in the not-connected list (it has no backend connector)
-  const uploadEntry = { connector_id: 'upload', display_name: 'Upload / Paste', connected: false, chunks: 0, auth_type: 'local' };
+  const uploadEntry = { connector_id: 'upload', display_name: t('datasources.upload.card_name'), connected: false, chunks: 0, auth_type: 'local' };
   const notConnected = notConnectedBase.some((c) => c.connector_id === 'upload')
     ? notConnectedBase
     : [...notConnectedBase, uploadEntry];
@@ -1067,7 +1081,7 @@ function DataSourcesSection() {
       <div className="flex flex-col gap-5">
         <section>
           <div className="hud-label mb-2" style={{ color: 'var(--color-text-tertiary)' }}>
-            Loading sources…
+            {t('datasources.section.loading')}
           </div>
           <div className="flex flex-col gap-2">
             {[0, 1, 2, 3].map((i) => (
@@ -1094,12 +1108,12 @@ function DataSourcesSection() {
         <section>
           <div className="hud-label mb-2 flex items-center gap-2">
             <span style={{ display: 'inline-block', width: 6, height: 6, borderRadius: 999, background: 'var(--color-success)' }} />
-            Connected · {connected.length}
+            {t('datasources.section.connected', { count: connected.length })}
           </div>
           <div className="flex flex-col gap-2">
           {connected.map((c) => {
             const meta = metaFor(c.connector_id);
-            const unit = meta?.unitLabel || 'items';
+            const unit = meta?.unitLabel || t('datasources.unit.items');
             const sync = syncStatuses[c.connector_id];
             const hasError = !!sync?.error;
             return (
@@ -1130,7 +1144,7 @@ function DataSourcesSection() {
                     />
                     {disconnectError?.id === c.connector_id && (
                       <div style={{ fontSize: 11, color: 'var(--color-error)', marginTop: 4 }}>
-                        Disconnect failed: {disconnectError.message}
+                        {t('datasources.disconnect.failed', { message: disconnectError.message })}
                       </div>
                     )}
                   </div>
@@ -1150,9 +1164,9 @@ function DataSourcesSection() {
                     }}
                   >
                     {disconnectingId === c.connector_id
-                      ? sync?.state === 'stopping' ? 'Cleaning up…' : 'Disconnecting…'
-                      : sync?.state === 'stopping' ? 'Finish disconnect'
-                      : c.connector_id.startsWith('folder-') ? 'Entfernen' : 'Disconnect'}
+                      ? sync?.state === 'stopping' ? t('datasources.disconnect.cleaning') : t('datasources.disconnect.disconnecting')
+                      : sync?.state === 'stopping' ? t('datasources.disconnect.finish')
+                      : c.connector_id.startsWith('folder-') ? t('datasources.disconnect.remove') : t('datasources.disconnect.disconnect')}
                   </button>
                 </div>
               </div>
@@ -1167,7 +1181,7 @@ function DataSourcesSection() {
         <section>
           <div className="hud-label mb-2 flex items-center gap-2">
             <span style={{ display: 'inline-block', width: 6, height: 6, borderRadius: 999, background: 'var(--color-text-tertiary)' }} />
-            Available · {notConnected.length}
+            {t('datasources.section.available', { count: notConnected.length })}
           </div>
           <div className="grid grid-cols-2 gap-2">
           {notConnected.map((c) => {
@@ -1197,18 +1211,18 @@ function DataSourcesSection() {
                       {meta?.display_name ?? c.display_name}
                     </div>
                     <div style={{ fontSize: 11, color: 'var(--color-text-tertiary)', marginTop: 2 }}>
-                      {meta?.description ?? 'Not connected'}
+                      {meta?.description ?? t('datasources.section.not_connected')}
                     </div>
                   </div>
                   <span style={{ color: 'var(--color-text-secondary)', fontSize: 12, fontWeight: 500 }}>
-                    {isExpanded ? '× Close' : '+ Add'}
+                    {isExpanded ? t('datasources.section.close') : t('datasources.section.add')}
                   </span>
                 </div>
 
                 {isExpanded && c.connector_id === 'upload' && (
                   <div style={{ borderTop: '1px solid var(--color-border)', padding: 12 }}>
                     <div style={{ fontSize: 12, color: 'var(--color-text-secondary)', marginBottom: 10 }}>
-                      Paste text or upload files (.txt, .md, .pdf, .docx, .csv) to add them to your knowledge base.
+                      {t('datasources.upload.hint')}
                     </div>
                     <UploadForm onDone={loadConnectors} />
                   </div>
@@ -1227,7 +1241,7 @@ function DataSourcesSection() {
                         }}
                       >
                         <div style={{ color: 'var(--color-accent-purple)', fontSize: 10, fontWeight: 600, marginBottom: 3 }}>
-                          STEP {i + 1}
+                          {t('datasources.step', { n: i + 1 })}
                         </div>
                         <div style={{ fontSize: 12, marginBottom: step.url ? 4 : 0 }}>{step.label}</div>
                         {step.url && (
@@ -1237,7 +1251,7 @@ function DataSourcesSection() {
                             rel="noopener noreferrer"
                             style={{ color: 'var(--color-accent)', fontSize: 11, textDecoration: 'underline' }}
                           >
-                            {step.urlLabel || 'Open'} &rarr;
+                            {step.urlLabel || t('datasources.open')} &rarr;
                           </a>
                         )}
                       </div>
@@ -1260,7 +1274,7 @@ function DataSourcesSection() {
                     {meta?.troubleshooting && (
                       <details className="mt-2">
                         <summary className="text-[11px] cursor-pointer" style={{ color: 'var(--color-text-tertiary)' }}>
-                          Having trouble?
+                          {t('datasources.trouble')}
                         </summary>
                         <ul className="mt-1 space-y-1">
                           {meta.troubleshooting.map((tip: string, i: number) => (
@@ -1283,7 +1297,7 @@ function DataSourcesSection() {
                             border: '2px solid var(--color-warning)',
                             borderTopColor: 'transparent',
                           }} />
-                          {connectStage}
+                          {t(connectStage)}
                         </div>
                         <div style={{
                           height: 3, borderRadius: 2, marginTop: 6,
@@ -1292,7 +1306,7 @@ function DataSourcesSection() {
                         }}>
                           <div style={{
                             height: '100%', borderRadius: 2, background: 'var(--color-warning)',
-                            width: connectStage.includes('Sync') ? '75%' : connectStage.includes('Connected') ? '50%' : '25%',
+                            width: connectStage === 'datasources.stage.syncing' ? '75%' : connectStage === 'datasources.stage.connected' ? '50%' : '25%',
                             transition: 'width 0.5s ease',
                           }} />
                         </div>
@@ -1320,7 +1334,7 @@ function DataSourcesSection() {
                     />
                     {connectingId === c.connector_id && connectStage && (
                       <div style={{ marginTop: 8, fontSize: 12, color: 'var(--color-warning)' }}>
-                        {connectStage}
+                        {t(connectStage)}
                       </div>
                     )}
                     {connectError && connectingId === null && expandedId === c.connector_id && (
@@ -1363,30 +1377,32 @@ interface MessagingChannelConfig {
   howToUse: (cfg: Record<string, unknown>) => string;
 }
 
-const MESSAGING_CHANNELS: MessagingChannelConfig[] = [
+function getMessagingChannels(t: ReturnType<typeof useT>): MessagingChannelConfig[] {
+  return [
   {
     type: 'slack',
     name: 'Slack',
     icon: '#',
-    description: 'DM your agent in any Slack workspace',
+    description: t('datasources.slack.description'),
     setupSteps: [
-      '1. Go to api.slack.com/apps \u2192 click "Create New App" \u2192 choose "From an app manifest"',
-      '2. Select your workspace. When asked for the manifest format, choose JSON. Then paste the manifest below (click "Copy" to copy it):',
+      t('datasources.slack.step1'),
+      t('datasources.slack.step2'),
       'COPYABLE:{"display_information":{"name":"InselHort"},"features":{"app_home":{"home_tab_enabled":true,"messages_tab_enabled":true,"messages_tab_read_only_enabled":false},"bot_user":{"display_name":"InselHort","always_online":true}},"oauth_config":{"scopes":{"bot":["chat:write","im:write","im:read","im:history","mpim:read","mpim:history","users:read","channels:read","channels:history","channels:join","groups:read","groups:history","app_mentions:read"]}},"settings":{"event_subscriptions":{"bot_events":["message.im"]},"socket_mode_enabled":true}}',
-      '3. Click "Next" \u2192 review the summary \u2192 click "Create". Then go to "Install App" in the left sidebar \u2192 click "Install to Workspace" \u2192 click "Allow"',
-      '4. In the left sidebar, click "OAuth & Permissions". Copy the "Bot User OAuth Token" (starts with xoxb-...)',
-      '5. In the left sidebar, click "Basic Information" \u2192 scroll to "App-Level Tokens" \u2192 click "Generate Token and Scopes" \u2192 name it "socket" \u2192 click "Add Scope" \u2192 select "connections:write" \u2192 click "Generate" \u2192 copy the token (starts with xapp-...)',
-      '6. (Optional) Still in "Basic Information", scroll to "Display Information" \u2192 upload the InselHort icon as the app icon',
-      '7. Paste both tokens below and click Connect',
+      t('datasources.slack.step3'),
+      t('datasources.slack.step4'),
+      t('datasources.slack.step5'),
+      t('datasources.slack.step6'),
+      t('datasources.slack.step7'),
     ],
     fields: [
-      { key: 'bot_token', label: 'Bot Token', placeholder: 'xoxb-...', type: 'password', required: true },
-      { key: 'app_token', label: 'App Token', placeholder: 'xapp-...', type: 'password', required: true },
+      { key: 'bot_token', label: t('datasources.slack.bot_token'), placeholder: 'xoxb-...', type: 'password', required: true },
+      { key: 'app_token', label: t('datasources.slack.app_token'), placeholder: 'xapp-...', type: 'password', required: true },
     ],
-    activeLabel: () => 'Connected to Slack',
-    howToUse: () => 'Open Slack and DM @InselHort to talk to your agent.',
+    activeLabel: () => t('datasources.slack.active'),
+    howToUse: () => t('datasources.slack.how_to_use'),
   },
-];
+  ];
+}
 
 // SendBlue wizard — simplified for standalone page
 function SendBlueSection({
@@ -1400,6 +1416,7 @@ function SendBlueSection({
   onDone: () => void;
   onRemove: (id: string) => void;
 }) {
+  const t = useT();
   const [step, setStep] = useState(0);
   const [apiKey, setApiKey] = useState('');
   const [apiSecret, setApiSecret] = useState('');
@@ -1442,7 +1459,7 @@ function SendBlueSection({
           <div style={{ flex: 1 }}>
             <div style={{ fontWeight: 600, fontSize: 13 }}>iMessage + SMS</div>
             <div style={{ fontSize: 11, color: 'var(--color-success)' }}>
-              Active &mdash; text {(cfg.phone_number as string) || 'your number'} to chat
+              {t('datasources.sendblue.active', { phone: (cfg.phone_number as string) || t('datasources.sendblue.your_number') })}
             </div>
           </div>
           <button
@@ -1454,7 +1471,7 @@ function SendBlueSection({
               border: '1px solid var(--color-border)',
               borderRadius: 4, cursor: 'pointer',
             }}
-          >Remove</button>
+          >{t('datasources.sendblue.remove')}</button>
         </div>
         {health && (
           <div style={{
@@ -1462,7 +1479,7 @@ function SendBlueSection({
             padding: '8px 14px', fontSize: 11,
             color: 'var(--color-text-secondary)',
           }}>
-            Webhook: {health.webhook_registered ? 'registered' : 'not registered'}
+            {t('datasources.sendblue.webhook')}: {health.webhook_registered ? t('datasources.sendblue.registered') : t('datasources.sendblue.not_registered')}
             {health.phone_number && ` \u2022 ${health.phone_number}`}
           </div>
         )}
@@ -1480,11 +1497,11 @@ function SendBlueSection({
   // Not active — setup wizard
   const steps = [
     {
-      title: 'Get SendBlue API keys',
+      title: t('datasources.sendblue.s1.title'),
       content: (
         <div>
           <div style={{ fontSize: 12, marginBottom: 8 }}>
-            SendBlue lets your agent send and receive iMessages and SMS. You need an account and API credentials.
+            {t('datasources.sendblue.s1.intro')}
           </div>
           <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
             <a
@@ -1493,7 +1510,7 @@ function SendBlueSection({
               rel="noopener noreferrer"
               style={{ color: 'var(--color-accent)', fontSize: 12, textDecoration: 'underline' }}
             >
-              1. Sign up at sendblue.co &rarr;
+              {t('datasources.sendblue.s1.signup')} &rarr;
             </a>
           </div>
           <div style={{ marginBottom: 8 }}>
@@ -1503,39 +1520,39 @@ function SendBlueSection({
               rel="noopener noreferrer"
               style={{ color: 'var(--color-accent)', fontSize: 12, textDecoration: 'underline' }}
             >
-              2. Go to your API Credentials page &rarr;
+              {t('datasources.sendblue.s1.credentials')} &rarr;
             </a>
           </div>
           <div style={{ fontSize: 11, color: 'var(--color-text-secondary)', marginBottom: 6 }}>
-            Copy the "API Key" and "API Secret" from the credentials page and paste them below.
+            {t('datasources.sendblue.s1.copy')}
           </div>
           <input value={apiKey} onChange={(e) => setApiKey(e.target.value)}
-            placeholder="API Key" style={{ ...inputStyle, marginTop: 4 }} />
+            placeholder={t('datasources.sendblue.api_key')} style={{ ...inputStyle, marginTop: 4 }} />
           <input value={apiSecret} onChange={(e) => setApiSecret(e.target.value)}
-            placeholder="API Secret" type="password" style={{ ...inputStyle, marginTop: 4 }} />
+            placeholder={t('datasources.sendblue.api_secret')} type="password" style={{ ...inputStyle, marginTop: 4 }} />
         </div>
       ),
       canAdvance: apiKey.trim() && apiSecret.trim(),
     },
     {
-      title: 'Enter your phone number',
+      title: t('datasources.sendblue.s2.title'),
       content: (
         <div>
           <div style={{ fontSize: 12, marginBottom: 8 }}>
-            Which phone number should SendBlue use? This is the number people will text to reach your agent.
+            {t('datasources.sendblue.s2.intro')}
           </div>
           <input value={phone} onChange={(e) => setPhone(e.target.value)}
-            placeholder="+1XXXXXXXXXX" style={inputStyle} />
+            placeholder={t('datasources.sendblue.phone_placeholder')} style={inputStyle} />
         </div>
       ),
       canAdvance: phone.trim().length >= 10,
     },
     {
-      title: 'Set up webhook (ngrok tunnel)',
+      title: t('datasources.sendblue.s3.title'),
       content: (
         <div>
           <div style={{ fontSize: 12, marginBottom: 8 }}>
-            SendBlue needs a public URL to send incoming messages to your local server. Use ngrok to create a tunnel.
+            {t('datasources.sendblue.s3.intro')}
           </div>
           <div style={{
             fontSize: 11, lineHeight: 1.6,
@@ -1545,9 +1562,9 @@ function SendBlueSection({
             borderRadius: 6,
             borderLeft: '3px solid var(--color-accent, var(--color-accent-purple))',
           }}>
-            <div><strong>1.</strong> Open a terminal and run: <code style={{ color: 'var(--color-accent)', background: 'var(--color-bg)', padding: '1px 4px', borderRadius: 3 }}>ngrok http 8000</code></div>
-            <div style={{ marginTop: 4 }}><strong>2.</strong> Copy the <code style={{ color: 'var(--color-accent)', background: 'var(--color-bg)', padding: '1px 4px', borderRadius: 3 }}>https://</code> forwarding URL (e.g. https://abc123.ngrok.io)</div>
-            <div style={{ marginTop: 4 }}><strong>3.</strong> Paste it below and click "Register Webhook"</div>
+            <div><strong>1.</strong> {t('datasources.sendblue.s3.run')} <code style={{ color: 'var(--color-accent)', background: 'var(--color-bg)', padding: '1px 4px', borderRadius: 3 }}>ngrok http 8000</code></div>
+            <div style={{ marginTop: 4 }}><strong>2.</strong> {t('datasources.sendblue.s3.copy_a')}<code style={{ color: 'var(--color-accent)', background: 'var(--color-bg)', padding: '1px 4px', borderRadius: 3 }}>https://</code>{t('datasources.sendblue.s3.copy_b')}</div>
+            <div style={{ marginTop: 4 }}><strong>3.</strong> {t('datasources.sendblue.s3.paste')}</div>
           </div>
           <div style={{ display: 'flex', gap: 6 }}>
             <input
@@ -1567,24 +1584,24 @@ function SendBlueSection({
                 opacity: !webhookUrl.trim() || webhookStatus === 'registering' ? 0.5 : 1,
               }}
             >
-              {webhookStatus === 'registering' ? 'Registering...'
-                : webhookStatus === 'done' ? 'Registered!'
-                : webhookStatus === 'error' ? 'Retry'
-                : 'Register Webhook'}
+              {webhookStatus === 'registering' ? t('datasources.sendblue.registering')
+                : webhookStatus === 'done' ? t('datasources.sendblue.registered_done')
+                : webhookStatus === 'error' ? t('datasources.sendblue.retry')
+                : t('datasources.sendblue.register')}
             </button>
           </div>
           {webhookStatus === 'done' && (
             <div style={{ fontSize: 11, color: 'var(--color-success)', marginTop: 6 }}>
-              Webhook registered! Incoming texts will be forwarded to your agent.
+              {t('datasources.sendblue.webhook_ok')}
             </div>
           )}
           {webhookStatus === 'error' && (
             <div style={{ fontSize: 11, color: 'var(--color-error)', marginTop: 6 }}>
-              Failed to register webhook. Check your ngrok URL and SendBlue credentials.
+              {t('datasources.sendblue.webhook_fail')}
             </div>
           )}
           <div style={{ fontSize: 10, color: 'var(--color-text-tertiary)', marginTop: 8 }}>
-            Don't have ngrok? <a href="https://ngrok.com/download" target="_blank" rel="noopener noreferrer" style={{ color: 'var(--color-accent)', textDecoration: 'underline' }}>Download it free</a>. You can also skip this step and register the webhook later.
+            {t('datasources.sendblue.no_ngrok')}<a href="https://ngrok.com/download" target="_blank" rel="noopener noreferrer" style={{ color: 'var(--color-accent)', textDecoration: 'underline' }}>{t('datasources.sendblue.download')}</a>{t('datasources.sendblue.skip_later')}
           </div>
         </div>
       ),
@@ -1617,7 +1634,7 @@ function SendBlueSection({
       setWebhookUrl('');
       setWebhookStatus('idle');
     } catch (err: any) {
-      setError(err.message || 'Failed to connect');
+      setError(err.message || t('datasources.sendblue.connect_failed'));
     } finally {
       setLoading(false);
     }
@@ -1641,11 +1658,11 @@ function SendBlueSection({
         <div style={{ flex: 1 }}>
           <div style={{ fontWeight: 600, fontSize: 13 }}>iMessage + SMS (SendBlue)</div>
           <div style={{ fontSize: 11, color: 'var(--color-text-secondary)' }}>
-            Let people text your agent from any phone
+            {t('datasources.sendblue.tagline')}
           </div>
         </div>
         <span style={{ color: 'var(--color-accent-purple)', fontSize: 11, fontWeight: 500 }}>
-          {step >= 0 ? 'Set Up' : '+ Add'}
+          {step >= 0 ? t('datasources.setup') : t('datasources.section.add')}
         </span>
       </div>
 
@@ -1684,7 +1701,7 @@ function SendBlueSection({
                   border: '1px solid var(--color-border)',
                   borderRadius: 5, cursor: 'pointer',
                 }}
-              >Back</button>
+              >{t('common.back')}</button>
             )}
             {step < steps.length - 1 ? (
               <button
@@ -1697,7 +1714,7 @@ function SendBlueSection({
                   cursor: 'pointer', fontWeight: 600,
                   opacity: steps[step]?.canAdvance ? 1 : 0.5,
                 }}
-              >Next</button>
+              >{t('common.next')}</button>
             ) : (
               <button
                 onClick={handleFinish}
@@ -1709,7 +1726,7 @@ function SendBlueSection({
                   cursor: 'pointer', fontWeight: 600,
                   opacity: loading || !steps[step]?.canAdvance ? 0.5 : 1,
                 }}
-              >{loading ? 'Connecting...' : 'Connect'}</button>
+              >{loading ? t('datasources.generic.connecting') : t('datasources.form.connect')}</button>
             )}
           </div>
         </div>
@@ -1720,6 +1737,8 @@ function SendBlueSection({
 
 function MessagingSection({ agentId }: { agentId: string }) {
   const [bindings, setBindings] = useState<ChannelBinding[]>([]);
+  const t = useT();
+  const messagingChannels = getMessagingChannels(t);
   const [setupType, setSetupType] = useState<string | null>(null);
   const [formValues, setFormValues] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(false);
@@ -1776,7 +1795,7 @@ function MessagingSection({ agentId }: { agentId: string }) {
       />
 
       {/* Other messaging channels */}
-      {MESSAGING_CHANNELS.map((ch) => {
+      {messagingChannels.map((ch) => {
         const binding = bindings.find((b) => b.channel_type === ch.type);
         const cfg = (binding?.config || {}) as Record<string, unknown>;
         const isSetup = setupType === ch.type;
@@ -1808,7 +1827,7 @@ function MessagingSection({ agentId }: { agentId: string }) {
                     background: 'color-mix(in srgb, var(--color-success) 22%, transparent)', color: 'var(--color-success)',
                     padding: '2px 8px', borderRadius: 10,
                     fontSize: 10, fontWeight: 600,
-                  }}>Active</span>
+                  }}>{t('datasources.messaging.active')}</span>
                   <button
                     onClick={() => handleRemove(binding.id)}
                     style={{
@@ -1817,7 +1836,7 @@ function MessagingSection({ agentId }: { agentId: string }) {
                       border: '1px solid var(--color-border)',
                       borderRadius: 4, cursor: 'pointer',
                     }}
-                  >Remove</button>
+                  >{t('datasources.sendblue.remove')}</button>
                 </div>
               ) : (
                 <button
@@ -1827,7 +1846,7 @@ function MessagingSection({ agentId }: { agentId: string }) {
                     color: 'var(--color-on-accent)', border: 'none', borderRadius: 5,
                     cursor: 'pointer', fontWeight: 600,
                   }}
-                >{isSetup ? 'Cancel' : 'Set Up'}</button>
+                >{isSetup ? t('common.cancel') : t('datasources.setup')}</button>
               )}
             </div>
 
@@ -1880,7 +1899,7 @@ function MessagingSection({ agentId }: { agentId: string }) {
                                 border: 'none', borderRadius: 3,
                                 cursor: 'pointer', fontWeight: 600,
                               }}
-                            >Copy</button>
+                            >{t('datasources.messaging.copy')}</button>
                           </div>
                         </div>
                       );
@@ -1917,7 +1936,7 @@ function MessagingSection({ agentId }: { agentId: string }) {
                     cursor: 'pointer', fontWeight: 600,
                     opacity: loading || !canConnect ? 0.5 : 1, marginTop: 4,
                   }}
-                >{loading ? 'Connecting...' : 'Connect'}</button>
+                >{loading ? t('datasources.generic.connecting') : t('datasources.form.connect')}</button>
               </div>
             )}
           </div>
@@ -1932,6 +1951,7 @@ function MessagingSection({ agentId }: { agentId: string }) {
 // ---------------------------------------------------------------------------
 
 function MemorySection() {
+  const t = useT();
   const [stats, setStats] = useState<MemoryStats | null>(null);
   const [statsError, setStatsError] = useState('');
 
@@ -1960,7 +1980,7 @@ function MemorySection() {
       .then((s) => { setStats(s); setStatsError(''); })
       .catch((error: unknown) => {
         setStats(null);
-        setStatsError(error instanceof Error && error.message ? error.message : 'Could not reach memory backend');
+        setStatsError(error instanceof Error && error.message ? error.message : t('datasources.memory.unreachable'));
       });
   }, []);
 
@@ -1990,7 +2010,7 @@ function MemorySection() {
     if (isTauri()) {
       try {
         const { open } = await import('@tauri-apps/plugin-dialog');
-        const selected = await open({ directory: true, multiple: false, title: 'Select folder to index' });
+        const selected = await open({ directory: true, multiple: false, title: t('datasources.memory.select_folder') });
         if (selected) setIndexPath(selected as string);
         return;
       } catch {
@@ -2018,11 +2038,11 @@ function MemorySection() {
     setIndexError('');
     try {
       const res = await indexMemoryPath(indexPath.trim());
-      setIndexResult(`Indexed ${res.chunks_indexed} chunk${res.chunks_indexed !== 1 ? 's' : ''}`);
+      setIndexResult(t('datasources.memory.indexed', { chunks: chunkCount(t, res.chunks_indexed) }));
       setIndexPath('');
       loadStats();
     } catch (err: any) {
-      setIndexError(err.message || 'Indexing failed');
+      setIndexError(err.message || t('datasources.memory.index_failed'));
     } finally {
       setIndexing(false);
     }
@@ -2035,11 +2055,11 @@ function MemorySection() {
     setStoreError('');
     try {
       await storeMemory(storeContent.trim());
-      setStoreResult('Stored successfully');
+      setStoreResult(t('datasources.memory.stored'));
       setStoreContent('');
       loadStats();
     } catch (err: any) {
-      setStoreError(err.message || 'Failed to store');
+      setStoreError(err.message || t('datasources.memory.store_failed'));
     } finally {
       setStoring(false);
     }
@@ -2064,18 +2084,18 @@ function MemorySection() {
               <Brain size={18} style={{ color: 'var(--color-accent-purple)' }} />
             </div>
             <div className="min-w-0">
-              <h3 className="text-sm font-semibold" style={{ color: 'var(--color-text)' }}>Memory Backend</h3>
+              <h3 className="text-sm font-semibold" style={{ color: 'var(--color-text)' }}>{t('datasources.memory.backend')}</h3>
               {statsError ? (
                 <div className="mt-0.5">
                   <p role="alert" className="text-xs break-words" style={{ color: 'var(--color-error)' }}>{statsError}</p>
                   <button
                     type="button"
                     onClick={loadStats}
-                    aria-label="Retry memory backend status"
+                    aria-label={t('datasources.memory.retry_aria')}
                     className="text-xs underline cursor-pointer mt-1"
                     style={{ color: 'var(--color-accent)' }}
                   >
-                    Retry
+                    {t('datasources.memory.retry')}
                   </button>
                 </div>
               ) : stats ? (
@@ -2084,11 +2104,11 @@ function MemorySection() {
                     background: stats.entries > 0 ? 'var(--color-success)' : 'var(--color-text-tertiary)',
                   }} />
                   <span className="text-xs" style={{ color: 'var(--color-text-secondary)' }}>
-                    {stats.backend} &middot; {stats.entries.toLocaleString()} {stats.entries === 1 ? 'chunk' : 'chunks'}
+                    {stats.backend} &middot; {stats.entries.toLocaleString()} {stats.entries === 1 ? t('datasources.memory.chunk.one') : t('datasources.memory.chunk.other')}
                   </span>
                 </div>
               ) : (
-                <p className="text-xs mt-0.5" style={{ color: 'var(--color-text-tertiary)' }}>Connecting...</p>
+                <p className="text-xs mt-0.5" style={{ color: 'var(--color-text-tertiary)' }}>{t('datasources.generic.connecting')}</p>
               )}
             </div>
           </div>
@@ -2098,7 +2118,7 @@ function MemorySection() {
                 {stats.entries.toLocaleString()}
               </div>
               <div className="text-[10px] uppercase tracking-wider" style={{ color: 'var(--color-text-tertiary)' }}>
-                indexed
+                {t('datasources.memory.indexed_label')}
               </div>
             </div>
           )}
@@ -2112,7 +2132,7 @@ function MemorySection() {
       >
         <div className="flex items-center gap-2 mb-3">
           <Search size={14} style={{ color: 'var(--color-accent-purple)' }} />
-          <h3 className="text-sm font-semibold" style={{ color: 'var(--color-text)' }}>Search Memory</h3>
+          <h3 className="text-sm font-semibold" style={{ color: 'var(--color-text)' }}>{t('datasources.memory.search_title')}</h3>
         </div>
         <div className="flex gap-2">
           <div className="flex-1 relative">
@@ -2120,7 +2140,7 @@ function MemorySection() {
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               onKeyDown={(e) => { if (e.key === 'Enter') handleSearch(); }}
-              placeholder="What are you looking for?"
+              placeholder={t('datasources.memory.search_placeholder')}
               className="w-full text-sm px-3 py-2 rounded-lg outline-none transition-colors"
               style={{
                 background: 'var(--color-bg)',
@@ -2140,7 +2160,7 @@ function MemorySection() {
             }}
           >
             {searching ? <Loader2 size={13} className="animate-spin" /> : <Search size={13} />}
-            {searching ? 'Searching' : 'Search'}
+            {searching ? t('datasources.memory.searching') : t('common.search')}
           </button>
         </div>
 
@@ -2148,7 +2168,7 @@ function MemorySection() {
         {searchDone && searchResults.length === 0 && (
           <div className="flex flex-col items-center py-6 gap-2">
             <Search size={20} style={{ color: 'var(--color-text-tertiary)', opacity: 0.4 }} />
-            <p className="text-xs" style={{ color: 'var(--color-text-tertiary)' }}>No matching memories found</p>
+            <p className="text-xs" style={{ color: 'var(--color-text-tertiary)' }}>{t('datasources.memory.no_results')}</p>
           </div>
         )}
         {searchResults.length > 0 && (
@@ -2178,7 +2198,7 @@ function MemorySection() {
                         ? 'var(--color-warning)'
                         : 'var(--color-text-tertiary)',
                   }}>
-                    {(r.score * 100).toFixed(0)}% match
+                    {t('datasources.memory.match', { pct: (r.score * 100).toFixed(0) })}
                   </span>
                   {r.metadata?.source != null && (
                     <span className="text-[10px]" style={{ color: 'var(--color-text-tertiary)' }}>
@@ -2201,16 +2221,16 @@ function MemorySection() {
         >
           <div className="flex items-center gap-2 mb-3">
             <FolderOpen size={14} style={{ color: 'var(--color-accent-purple)' }} />
-            <h3 className="text-sm font-semibold" style={{ color: 'var(--color-text)' }}>Index Folder</h3>
+            <h3 className="text-sm font-semibold" style={{ color: 'var(--color-text)' }}>{t('datasources.memory.index_title')}</h3>
           </div>
           <p className="text-xs mb-3" style={{ color: 'var(--color-text-tertiary)' }}>
-            Scan a folder and index all supported files into memory.
+            {t('datasources.memory.index_hint')}
           </p>
           <div className="flex gap-2 mb-2">
             <input
               value={indexPath}
               onChange={(e) => setIndexPath(e.target.value)}
-              placeholder="~/Documents/notes"
+              placeholder={t('datasources.memory.path_placeholder')}
               className="flex-1 text-sm px-3 py-2 rounded-lg outline-none"
               style={{
                 background: 'var(--color-bg)',
@@ -2229,7 +2249,7 @@ function MemorySection() {
                 }}
               >
                 <FolderOpen size={12} />
-                Browse
+                {t('datasources.memory.browse')}
               </button>
             )}
           </div>
@@ -2244,7 +2264,7 @@ function MemorySection() {
             }}
           >
             {indexing && <Loader2 size={13} className="animate-spin" />}
-            {indexing ? 'Indexing files...' : 'Index'}
+            {indexing ? t('datasources.memory.indexing') : t('datasources.memory.index')}
           </button>
           {indexResult && (
             <p className="text-xs mt-2 font-medium" style={{ color: 'var(--color-success)' }}>{indexResult}</p>
@@ -2261,15 +2281,15 @@ function MemorySection() {
         >
           <div className="flex items-center gap-2 mb-3">
             <FileText size={14} style={{ color: 'var(--color-accent-purple)' }} />
-            <h3 className="text-sm font-semibold" style={{ color: 'var(--color-text)' }}>Store Text</h3>
+            <h3 className="text-sm font-semibold" style={{ color: 'var(--color-text)' }}>{t('datasources.memory.store_title')}</h3>
           </div>
           <p className="text-xs mb-3" style={{ color: 'var(--color-text-tertiary)' }}>
-            Paste any text to add directly to your memory store.
+            {t('datasources.memory.store_hint')}
           </p>
           <textarea
             value={storeContent}
             onChange={(e) => setStoreContent(e.target.value)}
-            placeholder="Paste or type content here..."
+            placeholder={t('datasources.memory.store_placeholder')}
             rows={4}
             className="w-full text-sm px-3 py-2 rounded-lg outline-none resize-y"
             style={{
@@ -2292,7 +2312,7 @@ function MemorySection() {
             }}
           >
             {storing && <Loader2 size={13} className="animate-spin" />}
-            {storing ? 'Storing...' : 'Store'}
+            {storing ? t('datasources.memory.storing') : t('datasources.memory.store')}
           </button>
           {storeResult && (
             <p className="text-xs mt-2 font-medium" style={{ color: 'var(--color-success)' }}>{storeResult}</p>
@@ -2311,6 +2331,7 @@ function MemorySection() {
 // ---------------------------------------------------------------------------
 
 export function DataSourcesPage() {
+  const t = useT();
   const [agents, setAgents] = useState<ManagedAgent[]>([]);
   const [activeTab, setActiveTab] = useState<'sources' | 'messaging' | 'memory'>('sources');
   const [creatingAgent, setCreatingAgent] = useState(false);
@@ -2350,9 +2371,9 @@ export function DataSourcesPage() {
   }, [activeTab, firstAgent, creatingAgent, ensureAgent]);
 
   const tabs = [
-    { id: 'sources' as const, label: 'Data Sources', icon: Database },
-    ...(SHOW_CLOUD_SOURCES ? [{ id: 'messaging' as const, label: 'Messaging Channels', icon: MessageSquare }] : []),
-    { id: 'memory' as const, label: 'Memory', icon: Brain },
+    { id: 'sources' as const, label: t('datasources.tab.sources'), icon: Database },
+    ...(SHOW_CLOUD_SOURCES ? [{ id: 'messaging' as const, label: t('datasources.tab.messaging'), icon: MessageSquare }] : []),
+    { id: 'memory' as const, label: t('datasources.tab.memory'), icon: Brain },
   ];
 
   return (
@@ -2360,10 +2381,10 @@ export function DataSourcesPage() {
       <div className="max-w-5xl mx-auto">
       <header className="mb-6">
         <h1 className="text-lg font-semibold" style={{ color: 'var(--color-text)' }}>
-          {SHOW_CLOUD_SOURCES ? 'Data Sources, Channels & Memory' : 'Data Sources & Memory'}
+          {SHOW_CLOUD_SOURCES ? t('datasources.page.title_cloud') : t('datasources.page.title')}
         </h1>
         <p className="text-sm mt-2 max-w-2xl" style={{ color: 'var(--color-text-secondary)' }}>
-          Connect local files and internal-network data so the assistant can search across everything.
+          {t('datasources.page.subtitle')}
         </p>
       </header>
 
@@ -2405,7 +2426,7 @@ export function DataSourcesPage() {
           ) : creatingAgent ? (
             <div className="flex items-center gap-3 p-4 text-sm" style={{ color: 'var(--color-text-secondary)' }}>
               <Loader2 size={16} className="animate-spin" style={{ color: 'var(--color-accent)' }} />
-              Setting up your assistant...
+              {t('datasources.page.setting_up')}
             </div>
           ) : null
         )}

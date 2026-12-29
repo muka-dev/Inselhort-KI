@@ -1,6 +1,7 @@
 import { Volume2, Square } from 'lucide-react';
 import { useTts } from '../../hooks/useTts';
 import { useAppStore } from '../../lib/store';
+import { useT } from '../../i18n';
 
 interface Props {
   messageId: string;
@@ -9,6 +10,7 @@ interface Props {
 
 /** Reads one assistant message aloud through the server's TTS backend. */
 export function SpeakMessageButton({ messageId, content }: Props) {
+  const t = useT();
   const voiceOutputEnabled = useAppStore((s) => s.settings.voiceOutputEnabled);
   const { speak, stop, speakingId, available, state, error, errorId } = useTts();
 
@@ -32,12 +34,12 @@ export function SpeakMessageButton({ messageId, content }: Props) {
         title={
           messageError ||
           (isMine && state === 'loading'
-            ? 'Synthesizing...'
+            ? t('chat.speak.synthesizing')
             : isMine && state === 'speaking'
-              ? 'Stop'
-              : 'Read aloud')
+              ? t('chat.speak.stop')
+              : t('chat.speak.readAloud'))
         }
-        aria-label={busy ? 'Stop reading message' : 'Read message aloud'}
+        aria-label={busy ? t('chat.speak.stopAria') : t('chat.speak.readAria')}
       >
         {busy ? <Square size={14} /> : <Volume2 size={14} />}
       </button>

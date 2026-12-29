@@ -1,42 +1,43 @@
 import { Sparkles, MessageSquare, ArrowRight } from 'lucide-react';
 import { SOURCE_CATALOG } from '../../types/connectors';
+import { useT, type TKey } from '../../i18n';
 
 // ---------------------------------------------------------------------------
 // Starter queries
 // ---------------------------------------------------------------------------
 
-function getStarterQueries(connectedSources: string[]): string[] {
+function getStarterQueries(connectedSources: string[], t: (key: TKey) => string): string[] {
   const queries: string[] = [];
   const has = (id: string) => connectedSources.includes(id);
 
   if (has('gmail') || has('gmail_imap')) {
-    queries.push('What emails need my attention today?');
+    queries.push(t('datasources.ready.starter.email'));
   }
   if (has('gcalendar')) {
-    queries.push("What's on my calendar this week?");
+    queries.push(t('datasources.ready.starter.calendar'));
   }
   if (has('slack')) {
-    queries.push('Summarize important Slack messages from yesterday');
+    queries.push(t('datasources.ready.starter.slack'));
   }
   if (has('gdrive') || has('notion') || has('obsidian')) {
-    queries.push('Find my notes about project planning');
+    queries.push(t('datasources.ready.starter.notes'));
   }
   if (has('imessage')) {
-    queries.push('What have I been texting about lately?');
+    queries.push(t('datasources.ready.starter.imessage'));
   }
   if (has('gcontacts')) {
-    queries.push('Who are my most frequent collaborators?');
+    queries.push(t('datasources.ready.starter.contacts'));
   }
   if (has('granola')) {
-    queries.push('Summarize my recent meeting notes');
+    queries.push(t('datasources.ready.starter.meetings'));
   }
 
   // Fallback defaults
   if (queries.length === 0) {
     return [
-      'What should I focus on today?',
-      'Summarize my recent activity',
-      'Help me draft a quick update',
+      t('datasources.ready.starter.default_focus'),
+      t('datasources.ready.starter.default_activity'),
+      t('datasources.ready.starter.default_update'),
     ];
   }
 
@@ -89,7 +90,8 @@ export function ReadyScreen({
   connectedSources: string[];
   onStart: (query?: string) => void;
 }) {
-  const starters = getStarterQueries(connectedSources);
+  const t = useT();
+  const starters = getStarterQueries(connectedSources, t);
 
   const connectedCards = connectedSources
     .map((id) => SOURCE_CATALOG.find((c) => c.connector_id === id))
@@ -108,13 +110,15 @@ export function ReadyScreen({
       {/* Headline */}
       <div>
         <h2 className="text-2xl font-bold mb-2" style={{ color: 'var(--color-text)' }}>
-          You're all set!
+          {t('datasources.ready.title')}
         </h2>
         <p className="text-sm max-w-sm" style={{ color: 'var(--color-text-secondary)' }}>
           {connectedCards.length > 0
-            ? `Connected ${connectedCards.length} source${connectedCards.length !== 1 ? 's' : ''}: ${connectedCards.map((c) => c!.display_name).join(', ')}.`
-            : 'Your personal AI is ready to help.'}
-          {' '}Ask anything about your work and life.
+            ? connectedCards.length !== 1
+              ? t('datasources.ready.connected.other', { count: connectedCards.length, names: connectedCards.map((c) => c!.display_name).join(', ') })
+              : t('datasources.ready.connected.one', { count: connectedCards.length, names: connectedCards.map((c) => c!.display_name).join(', ') })
+            : t('datasources.ready.ai_ready')}
+          {' '}{t('datasources.ready.ask_anything')}
         </p>
       </div>
 
@@ -122,7 +126,7 @@ export function ReadyScreen({
       <div className="w-full max-w-sm flex flex-col gap-2">
         <p className="text-xs font-semibold uppercase tracking-wider mb-1 text-left"
           style={{ color: 'var(--color-text-tertiary)' }}>
-          Try asking
+          {t('datasources.ready.try_asking')}
         </p>
         {starters.map((q) => (
           <StarterCard key={q} query={q} onSelect={onStart} />
@@ -135,7 +139,7 @@ export function ReadyScreen({
         className="px-8 py-3 rounded-xl font-semibold text-sm transition-all"
         style={{ background: 'var(--color-accent)', color: 'var(--color-on-accent)' }}
       >
-        Open Chat
+        {t('datasources.ready.open_chat')}
       </button>
     </div>
   );

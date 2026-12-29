@@ -1,4 +1,5 @@
 import { apiFetch } from './api';
+import { t } from '../i18n';
 
 // inselhort: API for the first-run setup wizard (/setup).
 
@@ -60,12 +61,22 @@ export interface WizardLocalDir {
   models: { name: string; complete: boolean }[];
   orphan_bytes: number;
 }
+export type WizardStorage = {
+  status: 'ok' | 'fehler' | 'nicht_konfiguriert';
+  checks: { key: string; ok: boolean; label: string }[];
+  detail?: string;
+  fido2_registered?: boolean;
+  slot_count?: number;
+  has_two_slots?: boolean;
+};
+/** Read-only LUKS status of the data volume. */
+export const fetchWizardStorage = () => getJson<WizardStorage>('/v1/setup/storage');
 export const fetchWizardModels = () =>
   getJson<{ options: WizardModel[]; local: WizardLocalDir[] }>('/v1/setup/models');
 const SQLITE_ONLY: WizardBackend[] = [
   {
     id: 'sqlite', label: 'Standard (SQLite)', size: 'small', needs_service: false,
-    description: 'One file, no maintenance. Ideal for small and mid-sized firms.',
+    description: t('pages.setup.sqliteDesc'),
     installed: true, selected: true, status: 'ready', options: [],
   },
 ];
@@ -94,7 +105,7 @@ export async function selectMemoryBackend(
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error(typeof err.detail === 'string' ? err.detail : 'This memory could not be started.');
+    throw new Error(typeof err.detail === 'string' ? err.detail : t('common.err.memoryStart'));
   }
 }
 
@@ -120,7 +131,7 @@ export async function pullWizardModel(
     signal,
   });
   if (!res.ok || !res.body) {
-    onEvent({ error: 'The download could not be started. Please try again.' });
+    onEvent({ error: t('common.err.download') });
     return;
   }
   const reader = res.body.getReader();
