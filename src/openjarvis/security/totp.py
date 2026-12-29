@@ -19,7 +19,7 @@ import struct
 import threading
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 from urllib.parse import quote
 
 TOTP_STEP = 30
@@ -128,14 +128,28 @@ def verify(
     *,
     now: float | None = None,
     setup_hint: str = "",
-) -> None:
+) -> Callable[[], None]:
     """Prüft den Code, zählt Fehlversuche und verhindert Wiederverwendung.
 
     ``setup_hint`` wird der Meldung „nicht eingerichtet“ angehängt, damit der
     Aufrufer den passenden Einrichtungsbefehl nennen kann.
+
+    Die Rückgabe macht den Verbrauch rückgängig, falls die geschützte Aktion
+    danach scheitert.
     """
     with _state_lock(state_file):
+        previous = int(read_state(state_file).get("last_step", -1))
         _verify_locked(state_file, code, now, setup_hint)
+        used = int(read_state(state_file)["last_step"])
+
+    def undo() -> None:
+        with _state_lock(state_file):
+            data = read_state(state_file)
+            if data.get("last_step") == used:  # nichts Neueres überschreiben
+                data["last_step"] = previous
+                write_state(state_file, data)
+
+    return undo
 
 
 def _verify_locked(
@@ -220,13 +234,27 @@ def _confirm_setup_locked(state_file: Path, code: str, now: float | None) -> lis
     return codes
 
 
-def use_recovery_code(state_file: Path, code: str, *, now: float | None = None) -> None:
+def use_recovery_code(
+    state_file: Path, code: str, *, now: float | None = None
+) -> Callable[[], None]:
     """Wiederherstellungscode einmalig verbrauchen.
 
-    Fehlversuche zählen zur selben Sperre wie falsche TOTP-Codes.
+    Fehlversuche zählen zur selben Sperre wie falsche TOTP-Codes. Die Rückgabe
+    macht den Verbrauch rückgängig (wie bei ``verify``).
     """
     with _state_lock(state_file):
         _use_recovery_locked(state_file, code, now)
+
+    def undo() -> None:
+        with _state_lock(state_file):
+            data = read_state(state_file)
+            hashes = [str(h) for h in data.get("recovery_hashes", [])]
+            used = _hash_recovery(code or "")
+            if used not in hashes:
+                data["recovery_hashes"] = hashes + [used]
+                write_state(state_file, data)
+
+    return undo
 
 
 def _use_recovery_locked(state_file: Path, code: str, now: float | None) -> None:

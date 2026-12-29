@@ -779,3 +779,12 @@ def test_persistent_state_read_error_does_not_verify_or_count(
         dl.unlock(PASS, data_dir=box)
     monkeypatch.undo()
     assert dl.failure_count(box) == 0
+
+
+@pytest.mark.parametrize("content", ["{kaputt", "[1, 2]"])
+def test_corrupt_state_file_fails_closed(tmp_path, content):
+    dl.init(PASS, data_dir=tmp_path)
+    (tmp_path / "datalock-state.json").write_text(content, encoding="utf-8")
+    with pytest.raises(dl.DatalockError, match="beschädigt"):
+        dl.unlock(PASS, data_dir=tmp_path)
+    assert (tmp_path / "datalock-key.json").stat().st_size > 0
