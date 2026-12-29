@@ -20,6 +20,11 @@ Sukram entschieden hat. Die Entscheidungen stammen aus seiner Antwort vom 29.12.
 - **Windows-Netzsperre (PR 44):** `deploy/windows/egress-firewall.ps1` blockt alle IP-Protokolle
   außer TCP, UDP und ICMP, je Protokollnummer eine Regel (wie `policy drop` unter Linux).
   Ungetestet auf Windows.
+- **2FA-Code beim Entsperren (PR 44):** Scheitert das Entsperren nach bestätigter 2FA,
+  wird der TOTP- bzw. Wiederherstellungscode wieder freigegeben. Die 2FA steht weiter
+  vor dem Entschlüsseln. Wiederholen kann den Code nur, wer auch die Passphrase hat.
+- **Crypto-Erase fail-closed (PR 44):** Ist `datalock-state.json` beschädigt, wird keine
+  Passphrase geprüft, nichts gezählt und nichts gelöscht.
 
 ## Achtung bei Umstellung (Punkt 3)
 

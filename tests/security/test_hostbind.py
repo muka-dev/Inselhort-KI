@@ -118,6 +118,20 @@ def test_wrong_passphrase_does_not_consume_totp_code(box, secret):
     assert dl.unlock(PASS, data_dir=box, code=code, fingerprint=FP_B) == 1
 
 
+def test_failed_unlock_gives_totp_code_back(box, secret, monkeypatch):
+    real = dl._decrypt_all
+
+    def boom(*a, **k):
+        raise dl.DatalockError("kaputt")
+
+    code = _code(secret)
+    monkeypatch.setattr(dl, "_decrypt_all", boom)
+    with pytest.raises(dl.DatalockError, match="kaputt"):
+        dl.unlock(PASS, data_dir=box, code=code, fingerprint=FP_B)
+    monkeypatch.setattr(dl, "_decrypt_all", real)
+    assert dl.unlock(PASS, data_dir=box, code=code, fingerprint=FP_B) == 1
+
+
 def test_old_key_file_without_host_fp_is_bound_on_first_unlock(box):
     p = box / dl.KEY_FILE
     st = json.loads(p.read_text())

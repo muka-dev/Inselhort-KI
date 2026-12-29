@@ -305,9 +305,10 @@ jarvis datalock crypto-erase --nach 0    # ausschalten
   `ICH WEISS, DASS ALTE DATEN UNBRAUCHBAR BLEIBEN`. Alte Daten bleiben unbrauchbar.
 - Stellen Sie nur ein, wenn Passphrase und Wiederherstellungsblatt sicher aufbewahrt
   sind und niemand die Passphrase oft vertippt.
-- Ist die Zustandsdatei `datalock-state.json` beschädigt, ist Crypto-Erase außer
-  Funktion. Prüfen Sie nach einem Stromausfall oder Plattenfehler mit
-  `jarvis datalock status`, ob die Einstellung noch gilt.
+- Ist die Zustandsdatei `datalock-state.json` beschädigt, prüft die Box keine
+  Passphrase mehr und löscht auch nichts (fail-closed). Prüfen Sie die Datei. Wer sie
+  bewusst löscht, setzt Crypto-Erase und den Fehlversuchszähler zurück; danach neu
+  einstellen.
 
 ## Grenzen: Was die Box nicht leistet
 

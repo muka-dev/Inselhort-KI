@@ -297,27 +297,41 @@ STATE_UNREADABLE_MSG = (
 )
 
 
+STATE_CORRUPT_MSG = (
+    "Die Zustandsdatei (datalock-state.json) ist beschädigt. Zum Schutz wird keine "
+    "Passphrase geprüft. Datei prüfen oder bewusst löschen; dabei werden "
+    "Crypto-Erase und Fehlversuchszähler zurückgesetzt."
+)
+
+
 def _read_state_strict(d: Path) -> dict:
     """Wie ``_read_state``, aber ohne stilles Scheitern bei Lesefehlern.
 
-    Fehlt die Datei: {} (noch kein Zustand). Defektes JSON: {} (bewusst
-    akzeptiert, siehe Bericht). Anderer OSError (z. B. Virenscanner hält die
-    Datei): 5 Versuche à 50 ms, dann DatalockError, damit ein Lesefehler nie
-    als „Crypto-Erase aus“ gilt.
+    Fehlt die Datei: {} (noch kein Zustand). Defektes JSON oder kein Objekt:
+    DatalockError (fail-closed), damit eine beschädigte Datei Crypto-Erase nicht
+    still abschaltet. Es wird dann nichts geprüft, nichts gezählt und nichts
+    gelöscht. Anderer OSError (z. B. Virenscanner hält die Datei): 5 Versuche à
+    50 ms, dann ebenfalls DatalockError.
     """
     for attempt in range(5):
         try:
             data = json.loads(_state_path(d).read_text(encoding="utf-8"))
-            return data if isinstance(data, dict) else {}
+            if isinstance(data, dict):
+                return data
+            break
         except FileNotFoundError:
             return {}
         except ValueError:
-            return {}
+            break
         except OSError:
             if attempt < 4:
                 time.sleep(0.05)
+    else:
+        if (d / KEY_FILE).exists():
+            raise DatalockError(STATE_UNREADABLE_MSG)
+        return {}
     if (d / KEY_FILE).exists():
-        raise DatalockError(STATE_UNREADABLE_MSG)
+        raise DatalockError(STATE_CORRUPT_MSG)
     return {}
 
 
@@ -856,7 +870,7 @@ def _operator_secret_hash() -> str | None:
     return hashlib.sha256(str(st["secret"]).encode("utf-8")).hexdigest()
 
 
-def _verify_operator_code(code: str | None) -> None:
+def _verify_operator_code(code: str | None) -> Callable[[], None]:
     from openjarvis.core.paths import get_config_dir
     from openjarvis.security import totp as _totp
 
@@ -866,13 +880,13 @@ def _verify_operator_code(code: str | None) -> None:
     state_file = get_config_dir() / "restricted-tools-2fa.json"
     try:
         if len(plain) == 6 and plain.isascii() and plain.isdigit():
-            _totp.verify(
+            return _totp.verify(
                 state_file,
                 plain,
                 setup_hint="Zuerst 'jarvis restricted-tools setup'.",
             )
         else:  # Wiederherstellungscode (verbraucht, Fehlversuche zählen zur Sperre)
-            _totp.use_recovery_code(state_file, str(code))
+            return _totp.use_recovery_code(state_file, str(code))
     except _totp.TotpError as exc:
         raise DatalockError(str(exc)) from exc
 
@@ -903,12 +917,31 @@ def _unlock_all(d: Path, pw: bytes, code: str | None, fingerprint: str | None) -
     fp = hostbind.host_fingerprint() if fingerprint is None else fingerprint
     stored = key.get("host_fp") if isinstance(key.get("host_fp"), str) else ""
     moved = bool(stored) and stored != fp
+    undo_code: Callable[[], None] | None = None
     if moved:
         bound = key.get("totp_sha256")
         if isinstance(bound, str) and bound:
             if _operator_secret_hash() != bound:
                 raise DatalockError(TOTP_MISMATCH_MSG)
-        _verify_operator_code(code)
+        undo_code = _verify_operator_code(code)
+    try:
+        return _unlock_checked(d, key, priv, vault_pub, fp, stored, moved)
+    except BaseException:
+        if undo_code:  # Entsperren gescheitert: den 2FA-Code nicht verbrauchen
+            with contextlib.suppress(Exception):
+                undo_code()
+        raise
+
+
+def _unlock_checked(
+    d: Path,
+    key: dict,
+    priv: X25519PrivateKey,
+    vault_pub: bytes,
+    fp: str,
+    stored: str,
+    moved: bool,
+) -> int:
     try:
         left = _recover(d)
     except LockIncomplete as exc:
