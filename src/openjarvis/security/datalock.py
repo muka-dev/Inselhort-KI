@@ -1011,6 +1011,14 @@ def check_startup_gate(data_dir: Path | None = None, *, unclean: bool = False) -
 
     d = _dir(data_dir)
     if is_locked(d):
+        if plaintext_left(d):  # Teilsperre: Klartext neben verschlüsselten Dateien
+            print(
+                "Der Datentresor ist nur teilweise gesperrt. Die Box startet nicht, "
+                "solange Klartext neben verschlüsselten Dateien liegt.\n"
+                "Bitte vervollständigen:  jarvis datalock lock",
+                file=sys.stderr,
+            )
+            raise SystemExit(1)
         print(
             "Der Datentresor ist gesperrt. Die Box startet nicht, solange die "
             "Datenbanken verschlüsselt sind.\n"
