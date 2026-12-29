@@ -25,11 +25,12 @@ kopiertem Konfigurationsordner teilen weiterhin die ID.
 
 ## Zurückgestellt
 
-- **Teilweise Sperre (Reihenfolge Klartext/Schlüssel):** Nicht umgesetzt. Die heutige
+- **Teilweise Sperre (Reihenfolge Klartext/Schlüssel):** Die Löschreihenfolge bleibt. Die heutige
   Reihenfolge ist schon die sichere: Der Klartext wird erst nach dem Schreiben der
   verschlüsselten Datei überschrieben (`_lock_group`). Klartext zuerst zu löschen,
   würde bei einem Fehler beim Verschlüsseln Daten vernichten. Offen ist nur, was
   beim Start passiert, wenn Klartext neben einer verschlüsselten Datei liegen bleibt.
-  Dafür braucht es eine Entscheidung zum Verhalten.
+  Entschieden (Sukram, 29.12.): Der Start verweigert dann mit dem Hinweis
+  `jarvis datalock lock`, und der Befehl räumt auf.
 - `-AllowDhcp` (Windows-Test nötig), Dienstbetrieb (ungetestet), Unterprozesse am
   Netzwächter (Architekturfrage).
