@@ -16,6 +16,7 @@ import {
   Monitor,
   Loader2,
   ScrollText,
+  ShieldCheck,
   Database,
   LogOut,
 } from 'lucide-react';
@@ -71,6 +72,7 @@ export function Sidebar() {
     { path: '/', icon: MessageSquare, label: t('chat.sidebar.chat') },
     { path: '/dashboard', icon: BarChart3, label: t('chat.sidebar.dashboard') },
     { path: '/data-sources', icon: Database, label: t('chat.sidebar.dataSources') },
+    { path: '/anonymize', icon: ShieldCheck, label: t('chat.sidebar.anonymize') },
     { path: '/agents', icon: Bot, label: t('chat.sidebar.agents') },
     { path: '/logs', icon: ScrollText, label: t('chat.sidebar.logs') },
     { path: '/settings', icon: Settings, label: t('chat.sidebar.settings') },
