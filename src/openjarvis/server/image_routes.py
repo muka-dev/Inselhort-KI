@@ -16,6 +16,7 @@ from openjarvis.image.backend import (
     ImageInvalidRequest,
     ImageTimeout,
 )
+from openjarvis.image.gpu import GpuBusy, GpuNotConfirmed
 from openjarvis.image.safety import validate_request
 
 
@@ -24,6 +25,56 @@ class ImageRequest(BaseModel):
     size: str = "1024x1024"
     n: int = 1
     seed: int = 0
+
+
+def _as_response(images: list[bytes]) -> dict:
+    return {
+        "created": 0,
+        "data": [
+            {"b64_json": base64.b64encode(img).decode("ascii")} for img in images
+        ],
+    }
+
+
+class GpuRequest(ImageRequest):
+    confirm: bool = False
+
+
+def make_gpu_router(get_gpu: Callable[[], object]) -> APIRouter:
+    """On-demand GPU: quote first, then a confirmed job. Off unless configured."""
+    router = APIRouter(prefix="/v1/images/gpu", tags=["images"])
+
+    @router.get("/quote")
+    def quote() -> dict:
+        gpu = get_gpu()
+        if gpu is None:
+            raise HTTPException(503, "GPU-Abruf ist deaktiviert")
+        return gpu.quote()
+
+    @router.post("/generations")
+    def generate(req: GpuRequest) -> dict:
+        gpu = get_gpu()
+        if gpu is None:
+            raise HTTPException(503, "GPU-Abruf ist deaktiviert")
+        try:
+            images = gpu.generate(
+                req.prompt, req.size, req.n, req.seed, confirm=req.confirm
+            )
+        except GpuNotConfirmed as exc:
+            raise HTTPException(409, str(exc))
+        except GpuBusy as exc:
+            raise HTTPException(409, str(exc))
+        except ImageInvalidRequest as exc:
+            raise HTTPException(400, str(exc))
+        except ImageBackendUnavailable as exc:
+            raise HTTPException(503, f"GPU-Dienst nicht erreichbar: {exc}")
+        except ImageTimeout as exc:
+            raise HTTPException(504, str(exc))
+        except ImageBackendError as exc:
+            raise HTTPException(502, str(exc))
+        return _as_response(images)
+
+    return router
 
 
 def make_image_router(
@@ -47,13 +98,7 @@ def make_image_router(
             raise HTTPException(504, str(exc))
         except ImageBackendError as exc:
             raise HTTPException(502, str(exc))
-        return {
-            "created": 0,
-            "data": [
-                {"b64_json": base64.b64encode(img).decode("ascii")}
-                for img in images
-            ],
-        }
+        return _as_response(images)
 
     return router
 

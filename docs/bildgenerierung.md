@@ -117,3 +117,38 @@ Qwen-Image-Modell (GPU, Gewichte außerhalb des Datenvolumens)
 - Gebaut: `openjarvis.image` (Protokoll, Adapter, Limits), Route `POST /v1/images/generations`, 20 Tests (Fake-ComfyUI).
 - Nicht geprüft: Workflow-Vorlage `workflows/qwen_image.json` gegen einen echten ComfyUI-Start mit Qwen-Image-Gewichten (Knotennamen und Modelldateien müssen dort bestätigt werden).
 - Vorbestehend rot, nicht durch diese Änderung: 2 Tests in `tests/server/test_connectors_router.py` (Netzwerk-Sperre des Proxys).
+
+## 5. GPU auf Abruf (Hetzner Cloud), Status: gebaut, ohne echten Lauf
+
+Für Nutzer ohne lokale GPU: Ein Server mit GPU startet nur für einen bestätigten Abruf, erzeugt das Bild und wird danach gelöscht.
+
+**Ablauf** (`src/openjarvis/image/gpu.py`)
+1. `GET /v1/images/gpu/quote` zeigt Typ, Standort und Obergrenze in Euro.
+2. `POST /v1/images/gpu/generations` mit `confirm: true` ist Pflicht. Ohne Bestätigung: `409`, kein API-Aufruf.
+3. Vor dem Start werden alte Server mit Label `inselhort-gpu=job` gelöscht (Absturzreste).
+4. Server anlegen aus Snapshot (ComfyUI + Qwen-Image-Gewichte), warten auf `running` und `/system_stats` über WireGuard.
+5. Bild erzeugen, danach Server löschen. Das Löschen läuft im `finally`, auch bei Fehler oder Zeitüberschreitung.
+
+**Kostenbremsen**
+- Harte Laufzeit `INSELHORT_GPU_MAX_MINUTES` (Standard 10, höchstens 15).
+- Abrechnung stündlich: Die Obergrenze ist `EUR/h × ceil(Minuten/60)`. Der Euro-Preis kommt aus `INSELHORT_GPU_EUR_PER_HOUR`, aus der Hetzner-Konsole, nicht aus dem Code.
+- Ein Abruf gleichzeitig (`409`).
+- Snapshot-Speicher kostet laufend. Er gehört in die Kostenrechnung.
+
+**Konfiguration** (nur Umgebung, nie im Repo)
+
+| Variable | Bedeutung |
+|---|---|
+| `INSELHORT_GPU_ENABLED=1` | Schalter, Standard aus |
+| `HCLOUD_TOKEN` | Hetzner-API-Token, nur im Server |
+| `INSELHORT_GPU_SERVER_TYPE` | Servertyp mit GPU, vor Aktivierung in der Konsole prüfen |
+| `INSELHORT_GPU_SNAPSHOT_ID` | Snapshot mit ComfyUI und Gewichten |
+| `INSELHORT_GPU_EUR_PER_HOUR` | Preis pro Stunde aus der Konsole |
+| `INSELHORT_GPU_BASE_URL` | ComfyUI über WireGuard, z. B. `http://10.8.0.2:8188` |
+| `INSELHORT_GPU_LOCATION` | Standort, Standard `nbg1` |
+| `INSELHORT_GPU_MAX_MINUTES` | Laufzeitgrenze, Standard 10 |
+
+**Offen, vor Aktivierung zu klären**
+- Ob Hetzner einen GPU-Typ in der Cloud-API (stündlich, löschbar) anbietet. Die Recherche fand nur Dedicated-GEX-Server (monatlich, Einrichtungsgebühr). Für den 5-Minuten-Betrieb ist nur die Cloud-Variante geeignet.
+- Preis und Verfügbarkeit aus der Konsole, nicht aus Drittseiten.
+- Ein echter Lauf mit Snapshot ist offen. Alle Tests nutzen Attrappen.
