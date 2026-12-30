@@ -124,6 +124,12 @@ if ($dnsFrei) {
 }
 $Geplant += @{ Name = "$Gruppe-Block-ICMPv4"; Protocol = 'ICMPv4'; RemoteAddress = $FremdV4; RemotePort = $null }
 $Geplant += @{ Name = "$Gruppe-Block-ICMPv6"; Protocol = 'ICMPv6'; RemoteAddress = $IcmpV6; RemotePort = $null }
+# Alle übrigen IP-Protokolle (GRE, ESP, SCTP, IGMP, ...) ohne Ausnahme sperren.
+# Eine Regel „Any“ würde auch die freigegebenen TCP/UDP-Ports treffen, daher je Nummer.
+# 1 = ICMPv4, 6 = TCP, 17 = UDP, 58 = ICMPv6 sind oben schon geregelt.
+foreach ($p in (2..255 | Where-Object { $_ -notin 1, 6, 17, 58 })) {
+    $Geplant += @{ Name = "$Gruppe-Block-IP-$p"; Protocol = $p; RemoteAddress = $Fremd; RemotePort = $null }
+}
 
 if (-not $Apply) {
     Write-Host '# Trockenlauf, es wird nichts verändert. Geplante Regeln:'

@@ -496,3 +496,14 @@ def test_chat_ws_still_blocks_expiry():
     with TestClient(app).websocket_connect("/v1/chat/stream"):
         pass
     assert during == [1]
+
+
+def test_gate_refuses_partial_lock_and_names_lock(home, capsys):
+    (home / "a.db").write_bytes(b"x")
+    dl.init("passphrase eins", data_dir=home)
+    dl.lock(data_dir=home)
+    (home / "a.db").write_bytes(b"klartext")  # Rest neben der .enc-Datei
+    with pytest.raises(SystemExit):
+        dl.check_startup_gate()
+    err = capsys.readouterr().err
+    assert "jarvis datalock lock" in err and "jarvis datalock unlock" not in err

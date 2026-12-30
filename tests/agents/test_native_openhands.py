@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock
 
+import pytest
+
 from openjarvis.agents._stubs import AgentContext
 from openjarvis.agents.native_openhands import NativeOpenHandsAgent
 from openjarvis.core.events import EventBus, EventType
@@ -540,6 +542,7 @@ class TestTruncation:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.usefixtures("ssrf_check_offline")
 class TestUrlExpansion:
     def test_no_url_returns_false(self):
         agent = NativeOpenHandsAgent(MagicMock(), "test-model")

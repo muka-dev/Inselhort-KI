@@ -305,9 +305,10 @@ jarvis datalock crypto-erase --nach 0    # ausschalten
   `ICH WEISS, DASS ALTE DATEN UNBRAUCHBAR BLEIBEN`. Alte Daten bleiben unbrauchbar.
 - Stellen Sie nur ein, wenn Passphrase und Wiederherstellungsblatt sicher aufbewahrt
   sind und niemand die Passphrase oft vertippt.
-- Ist die Zustandsdatei `datalock-state.json` beschädigt, ist Crypto-Erase außer
-  Funktion. Prüfen Sie nach einem Stromausfall oder Plattenfehler mit
-  `jarvis datalock status`, ob die Einstellung noch gilt.
+- Ist die Zustandsdatei `datalock-state.json` beschädigt, prüft die Box keine
+  Passphrase mehr und löscht auch nichts (fail-closed). Prüfen Sie die Datei. Wer sie
+  bewusst löscht, setzt Crypto-Erase und den Fehlversuchszähler zurück; danach neu
+  einstellen.
 
 ## Grenzen: Was die Box nicht leistet
 
@@ -376,3 +377,11 @@ Ehrlich gesagt, damit Sie die Box richtig einsetzen:
   keine elektrotechnische Abnahme.
 - **Mensch:** Weitergegebene Passphrasen, Codes im Klartext auf der Box und
   Haftnotizen am Bildschirm hebeln alles aus.
+
+## Passkey-Anmeldung
+
+Passkeys (Sicherheitsschlüssel oder Gerätepasskey) funktionieren im Modus mit
+API-Schlüssel, wenn `INSELHORT_PASSKEY_ORIGIN` auf die Adresse der Box gesetzt ist
+(z. B. `https://inselhort.local`). Ist die Passwort-Anmeldung mit 2FA eingeschaltet
+(`[security.login] enabled = true`), sind Passkeys noch nicht nutzbar; die Box lehnt
+das Einrichten dann ab. Auf echter Hardware ist die Passkey-Anmeldung nicht abgenommen.

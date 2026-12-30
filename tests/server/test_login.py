@@ -114,8 +114,9 @@ def test_login_succeeds_with_password_and_totp(app_client):
     assert "secure" not in cookie  # http
 
 
-def test_cookie_secure_when_https(app_client):
-    client, _, box, clock = app_client
+def test_cookie_secure_when_https_via_trusted_proxy(box, clock):
+    app, _ = make_app(clock=clock, trusted_proxies=["testclient"])
+    client = TestClient(app)
     code = totp.totp_now(box["secret"], clock())
     r = client.post(
         "/auth/login",
@@ -124,6 +125,31 @@ def test_cookie_secure_when_https(app_client):
     )
     assert r.status_code == 200
     assert "secure" in r.headers["set-cookie"].lower()
+
+
+def test_forwarded_proto_ignored_from_untrusted_peer(app_client):
+    client, _, box, clock = app_client
+    code = totp.totp_now(box["secret"], clock())
+    r = client.post(
+        "/auth/login",
+        json={"username": "anna", "password": PW, "code": code},
+        headers={"X-Forwarded-Proto": "https"},
+    )
+    assert r.status_code == 200
+    assert "secure" not in r.headers["set-cookie"].lower()
+
+
+def test_ip_limit_eight_failures_then_lock(app_client):
+    client, _, box, clock = app_client
+    statuses = []
+    for i in range(9):
+        r = client.post(
+            "/auth/login",
+            json={"username": f"user{i}", "password": "falsch", "code": "000000"},
+        )
+        statuses.append(r.status_code)
+    assert statuses[:8] == [401] * 8
+    assert statuses[8] == 429
 
 
 def test_login_fails_with_wrong_password_same_message_as_unknown_user(app_client):
