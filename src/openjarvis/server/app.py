@@ -15,6 +15,8 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from openjarvis.anonym.router import create_anonym_router
+from openjarvis.gamification import GamificationStore
+from openjarvis.server.gamification_routes import router as gamification_router
 from openjarvis.server.analytics_routes import (
     configure_analytics,
     stop_analytics,
@@ -328,6 +330,7 @@ def create_app(
     # Exposed so WebSocket handlers can authenticate the handshake (the HTTP
     # AuthMiddleware never sees WS upgrade requests). Empty = auth disabled.
     app.state.api_key = api_key
+    app.state.gamification = GamificationStore(DEFAULT_CONFIG_DIR / "gamification.json")
     # Passkey login (WebAuthn). Stays disabled until INSELHORT_PASSKEY_ORIGIN is set.
     from openjarvis.core.config import DEFAULT_CONFIG_DIR
     from openjarvis.server.passkey_auth import PasskeyAuth, PasskeyStore
@@ -537,6 +540,7 @@ def create_app(
     app.include_router(research_router)
     app.include_router(create_anonym_router())
     app.include_router(analytics_router)
+    app.include_router(gamification_router)
     include_all_routes(app)
 
     # Restore SendBlue channel bindings from database on startup

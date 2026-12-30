@@ -1,0 +1,40 @@
+import type deGamification from '../de/gamification';
+
+// Texts for the Hortstand (progress from real checks, can be hidden).
+const en: Record<keyof typeof deGamification, string> = {
+  'gamification.title': 'Hortstand',
+  'gamification.intro': 'Your progress from real checks on this box. Nothing leaves the device.',
+  'gamification.show': 'Show Hortstand',
+  'gamification.hide': 'Hide',
+  'gamification.hidden': 'The Hortstand is hidden.',
+  'gamification.loading': 'Loading Hortstand …',
+  'gamification.error': 'The Hortstand could not be loaded.',
+  'gamification.runError': 'The check could not be run.',
+  'gamification.pegel': 'Level',
+  'gamification.island': 'Your island',
+  'gamification.missions': 'Missions',
+  'gamification.badges': 'Badges',
+  'gamification.passed': 'Passed',
+  'gamification.open': 'Open',
+  'gamification.never': 'Not checked yet',
+  'gamification.lastRun': 'Last checked: {when}',
+  'gamification.run': 'Run check',
+  'gamification.running': 'Running …',
+  'gamification.earned': 'earned',
+  'gamification.locked': 'still open',
+  'gamification.siegelNote': 'Self-check on this box, not a certificate.',
+  'gamification.mission.passkey.title': 'Set up passkey sign-in',
+  'gamification.mission.passkey.hint': 'Settings → Passkeys → add device.',
+  'gamification.mission.schluessel.title': 'Set an API key',
+  'gamification.mission.schluessel.hint': 'Settings → Access → create key.',
+  'gamification.mission.restore.title': 'Test restore',
+  'gamification.mission.restore.hint': 'Probe restore in a test folder. Checks the backup format, not your data.',
+  'gamification.mission.notfall.title': 'Pass the emergency drill',
+  'gamification.mission.notfall.hint': 'Checks storage, configuration and sign-in without internet.',
+  'gamification.badge.passkey': 'Passkey active',
+  'gamification.badge.restore': 'First restore',
+  'gamification.badge.notfall': 'Emergency ready',
+  'gamification.badge.hortmeister': 'Hortmeister',
+};
+
+export default en;

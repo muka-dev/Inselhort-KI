@@ -16,6 +16,7 @@ import deCommon from './resources/de/common';
 import deConnectors from './resources/de/connectors';
 import deDatasources from './resources/de/datasources';
 import deDesktop from './resources/de/desktop';
+import deGamification from './resources/de/gamification';
 import dePages from './resources/de/pages';
 import deSettings from './resources/de/settings';
 
@@ -28,6 +29,7 @@ import enCommon from './resources/en/common';
 import enConnectors from './resources/en/connectors';
 import enDatasources from './resources/en/datasources';
 import enDesktop from './resources/en/desktop';
+import enGamification from './resources/en/gamification';
 import enPages from './resources/en/pages';
 import enSettings from './resources/en/settings';
 
@@ -41,6 +43,7 @@ export const de = {
   ...deConnectors,
   ...deDatasources,
   ...deDesktop,
+  ...deGamification,
   ...dePages,
   ...deSettings,
 };
@@ -57,6 +60,7 @@ const en: Record<TKey, string> = {
   ...enConnectors,
   ...enDatasources,
   ...enDesktop,
+  ...enGamification,
   ...enPages,
   ...enSettings,
 };
