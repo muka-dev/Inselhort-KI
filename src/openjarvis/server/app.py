@@ -14,6 +14,7 @@ from fastapi import FastAPI
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
+from openjarvis.anonym.router import create_anonym_router
 from openjarvis.server.analytics_routes import (
     configure_analytics,
     stop_analytics,
@@ -526,6 +527,7 @@ def create_app(
     app.include_router(setup_wizard_router)
     app.include_router(passkey_router)
     app.include_router(research_router)
+    app.include_router(create_anonym_router())
     app.include_router(analytics_router)
     include_all_routes(app)
 
