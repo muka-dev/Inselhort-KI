@@ -3355,6 +3355,7 @@ desktop = [
     { name = "sounddevice" },
     { name = "soundfile" },
     { name = "uvicorn" },
+    { name = "webauthn" },
 ]
 dev = [
     { name = "maturin" },
@@ -3649,6 +3650,7 @@ requires-dist = [
     { name = "viberbot", marker = "extra == 'channel-viber'", specifier = ">=1.0" },
     { name = "wandb", marker = "extra == 'eval-wandb'", specifier = ">=0.17" },
     { name = "wasmtime", marker = "extra == 'sandbox-wasm'", specifier = ">=25" },
+    { name = "webauthn", marker = "extra == 'desktop'", specifier = ">=3.0" },
     { name = "webauthn", marker = "extra == 'server'", specifier = ">=3.0" },
     { name = "websockets", specifier = ">=15.0.1" },
     { name = "zeus-apple-silicon", marker = "sys_platform == 'darwin' and extra == 'energy-all'", specifier = ">=1.1.0" },
