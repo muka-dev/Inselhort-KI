@@ -19,6 +19,7 @@ import {
   ShieldCheck,
   Database,
   LogOut,
+  ImageIcon,
 } from 'lucide-react';
 import { ConversationList } from './ConversationList';
 import { BrandLogo } from '../BrandLogo';
@@ -73,6 +74,7 @@ export function Sidebar() {
     { path: '/dashboard', icon: BarChart3, label: t('chat.sidebar.dashboard') },
     { path: '/data-sources', icon: Database, label: t('chat.sidebar.dataSources') },
     { path: '/anonymize', icon: ShieldCheck, label: t('chat.sidebar.anonymize') },
+    { path: '/images', icon: ImageIcon, label: t('chat.sidebar.images') },
     { path: '/agents', icon: Bot, label: t('chat.sidebar.agents') },
     { path: '/logs', icon: ScrollText, label: t('chat.sidebar.logs') },
     { path: '/settings', icon: Settings, label: t('chat.sidebar.settings') },

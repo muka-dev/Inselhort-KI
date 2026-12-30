@@ -10,6 +10,7 @@ import { AgentsPage } from './pages/AgentsPage';
 import { DataSourcesPage } from './pages/DataSourcesPage';
 import { LogsPage } from './pages/LogsPage';
 import { AnonymizePage } from './pages/AnonymizePage';
+import { ImagesPage } from './pages/ImagesPage';
 import { CommandPalette } from './components/CommandPalette';
 import { SetupScreen } from './components/SetupScreen';
 import { SetupPage } from './pages/SetupPage';
@@ -249,6 +250,7 @@ export default function App() {
           <Route path="agents" element={<AgentsPage />} />
           <Route path="logs" element={<LogsPage />} />
           <Route path="anonymize" element={<AnonymizePage />} />
+          <Route path="images" element={<ImagesPage />} />
         </Route>
         </Route>
       </Routes>
