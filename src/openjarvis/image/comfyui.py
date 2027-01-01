@@ -21,15 +21,21 @@ _PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 
 
 def _load_template() -> dict[str, Any]:
-    text = resources.files("openjarvis.image.workflows").joinpath(
-        "qwen_image.json"
-    ).read_text(encoding="utf-8")
+    text = (
+        resources.files("openjarvis.image.workflows")
+        .joinpath("qwen_image.json")
+        .read_text(encoding="utf-8")
+    )
     return json.loads(text)
 
 
 def build_workflow(prompt: str, width: int, height: int, seed: int) -> dict:
-    values = {"{{PROMPT}}": prompt, "{{WIDTH}}": width,
-              "{{HEIGHT}}": height, "{{SEED}}": seed}
+    values = {
+        "{{PROMPT}}": prompt,
+        "{{WIDTH}}": width,
+        "{{HEIGHT}}": height,
+        "{{SEED}}": seed,
+    }
 
     def fill(node: Any) -> Any:
         if isinstance(node, dict):
@@ -96,9 +102,11 @@ class ComfyUIBackend:
                 try:
                     resp = self._client.get(
                         "/view",
-                        params={"filename": img["filename"],
-                                "subfolder": img.get("subfolder", ""),
-                                "type": img.get("type", "output")},
+                        params={
+                            "filename": img["filename"],
+                            "subfolder": img.get("subfolder", ""),
+                            "type": img.get("type", "output"),
+                        },
                     )
                     resp.raise_for_status()
                 except httpx.HTTPError as exc:

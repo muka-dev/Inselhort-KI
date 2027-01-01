@@ -28,9 +28,7 @@ def _client(backend) -> TestClient:
 
 
 def test_disabled_returns_503_with_reason() -> None:
-    resp = _client(None).post(
-        "/v1/images/generations", json={"prompt": "Leuchtturm"}
-    )
+    resp = _client(None).post("/v1/images/generations", json={"prompt": "Leuchtturm"})
     assert resp.status_code == 503
     assert "deaktiviert" in resp.json()["detail"]
 
@@ -46,9 +44,7 @@ def test_success_returns_base64_png() -> None:
 
 
 def test_unreachable_backend_returns_503() -> None:
-    resp = _client(_Down()).post(
-        "/v1/images/generations", json={"prompt": "x"}
-    )
+    resp = _client(_Down()).post("/v1/images/generations", json={"prompt": "x"})
     assert resp.status_code == 503
 
 

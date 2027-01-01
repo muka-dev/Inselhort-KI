@@ -26,6 +26,7 @@ class _Gpu:
             raise self.error
         if not confirm:
             from openjarvis.image.gpu import GpuNotConfirmed
+
             raise GpuNotConfirmed("Bitte Kosten bestätigen")
         return [PNG] * n
 
@@ -63,9 +64,15 @@ def test_confirmed_job_returns_base64_png() -> None:
 
 
 def test_busy_returns_409_and_unreachable_503() -> None:
-    assert _client(_Gpu(GpuBusy("läuft"))).post(
-        "/v1/images/gpu/generations", json={"prompt": "x", "confirm": True}
-    ).status_code == 409
-    assert _client(_Gpu(ImageBackendUnavailable("x"))).post(
-        "/v1/images/gpu/generations", json={"prompt": "x", "confirm": True}
-    ).status_code == 503
+    assert (
+        _client(_Gpu(GpuBusy("läuft")))
+        .post("/v1/images/gpu/generations", json={"prompt": "x", "confirm": True})
+        .status_code
+        == 409
+    )
+    assert (
+        _client(_Gpu(ImageBackendUnavailable("x")))
+        .post("/v1/images/gpu/generations", json={"prompt": "x", "confirm": True})
+        .status_code
+        == 503
+    )

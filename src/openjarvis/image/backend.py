@@ -30,6 +30,4 @@ class ImageInvalidRequest(ImageError):
 
 
 class ImageBackend(Protocol):
-    def generate(
-        self, prompt: str, size: str, n: int, seed: int
-    ) -> list[bytes]: ...
+    def generate(self, prompt: str, size: str, n: int, seed: int) -> list[bytes]: ...

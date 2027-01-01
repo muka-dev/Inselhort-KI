@@ -139,7 +139,8 @@ def _is_link(entry: os.DirEntry) -> bool:
     if sys.platform != "win32":
         return False
     tag = getattr(entry.stat(follow_symlinks=False), "st_reparse_tag", 0)
-    return tag == stat.IO_REPARSE_TAG_MOUNT_POINT
+    # Die Konstante fehlt außerhalb von Windows (Tests simulieren win32).
+    return tag == getattr(stat, "IO_REPARSE_TAG_MOUNT_POINT", 0xA0000003)
 
 
 def scan(d: Path, _prefix: str = "") -> Iterator[Entry]:

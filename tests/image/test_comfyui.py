@@ -38,9 +38,15 @@ def _fake_comfy(history_polls: int = 1):
                 json={
                     "p1": {
                         "outputs": {
-                            "9": {"images": [{"filename": "a.png",
-                                              "subfolder": "",
-                                              "type": "output"}]}
+                            "9": {
+                                "images": [
+                                    {
+                                        "filename": "a.png",
+                                        "subfolder": "",
+                                        "type": "output",
+                                    }
+                                ]
+                            }
                         }
                     }
                 },
