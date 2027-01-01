@@ -70,7 +70,9 @@ class GpuConfig:
 
 
 class HetznerCloud:
-    def __init__(self, token: str, transport: httpx.BaseTransport | None = None) -> None:
+    def __init__(
+        self, token: str, transport: httpx.BaseTransport | None = None
+    ) -> None:
         self._client = httpx.Client(
             base_url=HCLOUD_API,
             headers={"Authorization": f"Bearer {token}"},

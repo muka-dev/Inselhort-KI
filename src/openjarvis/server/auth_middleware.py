@@ -86,7 +86,11 @@ class AuthMiddleware(BaseHTTPMiddleware):
     """
 
     def __init__(
-        self, app, api_key: str = "", sessions=None, passkeys=None  # noqa: ANN001
+        self,
+        app,
+        api_key: str = "",
+        sessions=None,
+        passkeys=None,  # noqa: ANN001
     ) -> None:
         super().__init__(app)
         self._api_key = api_key or os.environ.get("OPENJARVIS_API_KEY", "")

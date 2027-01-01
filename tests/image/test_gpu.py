@@ -1,6 +1,7 @@
 """On-demand Hetzner GPU: confirm gate, cost quote, cleanup, deadline."""
 
-import json, math
+import json
+import math
 
 import httpx
 import pytest
@@ -53,9 +54,13 @@ class _Cloud:
         if request.url.host == "api.hetzner.cloud":
             if request.method == "POST" and request.url.path == "/v1/servers":
                 self.created = json.loads(request.content)
-                return httpx.Response(201, json={"server": {"id": 7, "status": "initializing"}})
+                return httpx.Response(
+                    201, json={"server": {"id": 7, "status": "initializing"}}
+                )
             if request.method == "GET" and request.url.path == "/v1/servers/7":
-                return httpx.Response(200, json={"server": {"id": 7, "status": self.status}})
+                return httpx.Response(
+                    200, json={"server": {"id": 7, "status": self.status}}
+                )
             if request.method == "DELETE" and request.url.path == "/v1/servers/7":
                 return httpx.Response(200, json={"action": {}})
             if request.method == "GET" and request.url.path == "/v1/servers":
@@ -89,7 +94,9 @@ def test_quote_rounds_billing_up_to_started_hour() -> None:
 
 def test_quote_is_per_started_hour_for_longer_cap() -> None:
     cfg = _cfg(max_minutes=15, eur_per_hour=2.0)
-    assert _backend(_Cloud(), cfg=cfg).quote()["max_eur"] == pytest.approx(2.0 * math.ceil(15 / 60))
+    assert _backend(_Cloud(), cfg=cfg).quote()["max_eur"] == pytest.approx(
+        2.0 * math.ceil(15 / 60)
+    )
 
 
 def test_refuses_without_confirm_and_touches_no_api() -> None:
@@ -154,9 +161,13 @@ def test_from_env_disabled_by_default() -> None:
 
 
 def test_from_env_requires_token_and_snapshot() -> None:
-    env = {"INSELHORT_GPU_ENABLED": "1", "INSELHORT_GPU_SERVER_TYPE": "t",
-           "INSELHORT_GPU_SNAPSHOT_ID": "42", "INSELHORT_GPU_EUR_PER_HOUR": "1.5",
-           "INSELHORT_GPU_BASE_URL": "http://10.8.0.2:8188"}
+    env = {
+        "INSELHORT_GPU_ENABLED": "1",
+        "INSELHORT_GPU_SERVER_TYPE": "t",
+        "INSELHORT_GPU_SNAPSHOT_ID": "42",
+        "INSELHORT_GPU_EUR_PER_HOUR": "1.5",
+        "INSELHORT_GPU_BASE_URL": "http://10.8.0.2:8188",
+    }
     with pytest.raises(ValueError, match="HCLOUD_TOKEN"):
         GpuConfig.from_env(env)
     cfg = GpuConfig.from_env({**env, "HCLOUD_TOKEN": "x"})

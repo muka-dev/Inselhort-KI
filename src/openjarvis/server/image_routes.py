@@ -30,9 +30,7 @@ class ImageRequest(BaseModel):
 def _as_response(images: list[bytes]) -> dict:
     return {
         "created": 0,
-        "data": [
-            {"b64_json": base64.b64encode(img).decode("ascii")} for img in images
-        ],
+        "data": [{"b64_json": base64.b64encode(img).decode("ascii")} for img in images],
     }
 
 
