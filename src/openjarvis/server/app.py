@@ -330,9 +330,9 @@ def create_app(
     # Exposed so WebSocket handlers can authenticate the handshake (the HTTP
     # AuthMiddleware never sees WS upgrade requests). Empty = auth disabled.
     app.state.api_key = api_key
+    from openjarvis.core.config import DEFAULT_CONFIG_DIR
     app.state.gamification = GamificationStore(DEFAULT_CONFIG_DIR / "gamification.json")
     # Passkey login (WebAuthn). Stays disabled until INSELHORT_PASSKEY_ORIGIN is set.
-    from openjarvis.core.config import DEFAULT_CONFIG_DIR
     from openjarvis.server.passkey_auth import PasskeyAuth, PasskeyStore
 
     app.state.passkeys = PasskeyAuth(

@@ -39,3 +39,26 @@ Der Ordner-Connector erkennt DATEV-Exporte automatisch, ohne DATEV-Schnittstelle
 - **PDF-Auswertungen** (BWA, Summen und Salden): wie normale PDFs, inklusive OCR.
 
 Einrichtung: Export-Ordner der Kanzlei (z. B. Freigabe `\\server\datev-export`) als Quelle „Ordner“ eintragen. Die Box liest nur und ist kein DATEV-zertifiziertes Produkt; nicht so bewerben.
+
+## Mitmachen
+
+`CONTRIBUTING.md` und `CODE_OF_CONDUCT.md` stammen vom Upstream und gelten für OpenJarvis. Für diesen Fork gilt zusätzlich:
+
+- Pull Requests gehen gegen `inselhort`. `main` spiegelt den Upstream und bekommt keine eigenen Commits.
+- Eigene Commits tragen das Präfix `inselhort:`. Beiträge stehen unter AGPL-3.0; eine CLA gibt es nicht.
+- Neue Funktion heißt neuer Test. Vor dem Einreichen lokal:
+
+```bash
+uv sync --locked --extra dev --extra server
+uv run maturin develop --manifest-path rust/crates/openjarvis-python/Cargo.toml
+uv run pytest tests/ -n auto -q -m "not live and not cloud and not hub"
+uv run ruff check src/ tests/ && uv run ruff format --check src/ tests/
+```
+
+- Nichts baut im Standard eine Verbindung nach außen auf. Netz-Funktionen sind aus und brauchen ein ausdrückliches Opt-in.
+- Keine Aussagen zu Zertifizierungen oder Konformität ohne Nachweis.
+- Fehler, die auch OpenJarvis betreffen, zuerst beim Upstream melden.
+- Sicherheitslücken: siehe `SECURITY.md`, nicht öffentlich melden.
+- Verstöße gegen den Verhaltenskodex im Fork: kontakt@inselhort.de.
+
+Die CI (`ci.yml`, `frontend.yml`) läuft für `main` und `inselhort`. Qdrant und LanceDB werden dort nicht installiert; ihre Tests (`tests/tools/test_memory_backends.py`) laufen nur lokal mit `--extra memory-qdrant --extra memory-lancedb`. Für pgvector fehlt ein Test gegen eine echte PostgreSQL-Datenbank.
