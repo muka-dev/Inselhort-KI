@@ -59,6 +59,7 @@ uv run ruff check src/ tests/ && uv run ruff format --check src/ tests/
 - Keine Aussagen zu Zertifizierungen oder Konformität ohne Nachweis.
 - Fehler, die auch OpenJarvis betreffen, zuerst beim Upstream melden.
 - Sicherheitslücken: siehe `SECURITY.md`, nicht öffentlich melden.
+- Aufgaben und Fehlerberichte: Issues in diesem Repository. Einstieg über die Labels `good first issue` und `help wanted`.
 - Verstöße gegen den Verhaltenskodex im Fork: kontakt@inselhort.de.
 
 Die CI (`ci.yml`, `frontend.yml`) läuft für `main` und `inselhort`. Qdrant und LanceDB werden dort nicht installiert; ihre Tests (`tests/tools/test_memory_backends.py`) laufen nur lokal mit `--extra memory-qdrant --extra memory-lancedb`. Für pgvector fehlt ein Test gegen eine echte PostgreSQL-Datenbank.
