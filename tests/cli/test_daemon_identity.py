@@ -32,6 +32,10 @@ def linux_process(tmp_path, monkeypatch):
 
     def proc_text(path, *args, **kwargs):
         # as_posix(): str() yields backslashes when the tests run on Windows.
+        # inselhort: `stop` lädt die Konfiguration (lock_on_exit); deren
+        # Hardware-Erkennung liest cpuinfo und meminfo. Das ist keine Identitätsprüfung.
+        if path.as_posix() in ("/proc/cpuinfo", "/proc/meminfo"):
+            return read_text(path, *args, **kwargs)
         if path.as_posix().startswith("/proc/"):
             if not process["readable"]:
                 raise PermissionError("procfs unavailable")
