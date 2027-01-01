@@ -4,7 +4,7 @@
     {
       "lockfile": "frontend/src-tauri/Cargo.lock",
       "package": "zvariant",
-      "version": "5.12.0",
+      "version": "5.15.3",
       "advisories": [
         "RUSTSEC-2026-0370"
       ],
@@ -15,7 +15,7 @@
     {
       "lockfile": "frontend/src-tauri/Cargo.lock",
       "package": "zbus_names",
-      "version": "4.3.2",
+      "version": "4.3.5",
       "advisories": [
         "RUSTSEC-2026-0371"
       ],
@@ -26,13 +26,35 @@
     {
       "lockfile": "frontend/src-tauri/Cargo.lock",
       "package": "zvariant_derive",
-      "version": "5.12.0",
+      "version": "5.15.1",
       "advisories": [
         "RUSTSEC-2026-0372"
       ],
       "reason": "Tauri’s Linux notification and single-instance plugins require zbus 5, which still uses the standalone zvariant_derive crate. This is a maintenance notice. Remove the exception when both plugins support zbus 6.",
       "upstream": "https://rustsec.org/advisories/RUSTSEC-2026-0372.html",
       "expires": "2027-01-15"
+    },
+    {
+      "lockfile": "uv.lock",
+      "package": "pillow",
+      "version": "13.0.0",
+      "advisories": [
+        "GHSA-rr9w-vmjp-9cg9"
+      ],
+      "reason": "No patched Pillow release exists; 13.0.0 is the latest. The crash needs an ImageMath integer divide or modulo on an untrusted image. This code base imports only ImageGrab and never calls ImageMath. Remove the exception when Pillow ships the fix.",
+      "upstream": "https://github.com/python-pillow/Pillow/security/advisories/GHSA-rr9w-vmjp-9cg9",
+      "expires": "2027-01-31"
+    },
+    {
+      "lockfile": "rust/Cargo.lock",
+      "package": "eventsource-stream",
+      "version": "0.2.3",
+      "advisories": [
+        "RUSTSEC-2026-0733"
+      ],
+      "reason": "No patched eventsource-stream release exists. It is pulled in by rig-core 0.31.0. The flaw is a panic of the task that reads an event stream when the server starts the stream with a byte order mark; no data is exposed. Remove the exception when a fixed release exists.",
+      "upstream": "https://rustsec.org/advisories/RUSTSEC-2026-0733.html",
+      "expires": "2027-01-31"
     }
   ]
 }
